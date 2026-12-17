@@ -1,0 +1,21 @@
+{
+    "name": "pageassembly/page-assembly",
+    "description": "PageAssembly core package for Laravel",
+    "license": "MIT",
+    "require": {
+        "php": "~8.4.0",
+        "illuminate/support": "^13.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "PageAssembly\\PageAssembly\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "PageAssembly\\PageAssembly\\PageAssemblyServiceProvider"
+            ]
+        }
+    }
+}
