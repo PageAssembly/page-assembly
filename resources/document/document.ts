@@ -1,0 +1,145 @@
+import schema from './v1.schema.json'
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+export type Declarations = { align?: 'start' | 'center' | 'end'; gap?: number; padding?: number; color?: string; color_token?: string }
+export type Styles = Partial<Record<'desktop' | 'tablet' | 'mobile', Partial<Record<'default' | 'hover' | 'focus', Declarations>>>>
+export type Element = {
+  id: string
+  type: string
+  widget_version: number
+  props: Record<string, Json>
+  styles: Styles
+  children: Element[]
+}
+export type Document = { schema_version: 1; document_id: string; settings: { title?: string }; elements: Element[] }
+export const limits = Object.freeze(schema['x-pageassembly'].limits)
+
+export class InvalidDocument extends Error {
+  constructor(public readonly path: string, public readonly reason: string) {
+    super(`Invalid document at ${path}: ${reason}.`)
+  }
+}
+
+type Rule = {
+  $ref?: string
+  const?: number
+  enum?: string[]
+  type?: string
+  required?: string[]
+  properties?: Record<string, Rule>
+  additionalProperties?: boolean
+  items?: Rule
+  maxItems?: number
+  minimum?: number
+  maximum?: number
+  maxLength?: number
+  pattern?: string
+}
+
+type Widget = { children: boolean; props: Rule; defaults: Record<string, string | number> }
+const widgets: Record<string, Record<number, Widget>> = schema['x-pageassembly'].widgets
+const definitions: Record<string, Rule> = schema.$defs
+
+function object(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function validate(value: unknown, rule: Rule, path: string): void {
+  if (rule.$ref) {
+    validate(value, definitions[rule.$ref.slice(8)], path)
+    return
+  }
+
+  function fail(reason: string): never {
+    throw new InvalidDocument(path || '/', reason)
+  }
+
+  if (rule.const !== undefined && value !== rule.const) fail('unsupported_version')
+  if (rule.enum && !rule.enum.some(option => option === value)) fail('option')
+  if (rule.type === 'object' && !object(value)
+    || rule.type === 'array' && !Array.isArray(value)
+    || rule.type === 'integer' && (typeof value !== 'number' || !Number.isInteger(value))
+    || rule.type === 'string' && typeof value !== 'string') fail('type')
+
+  if (Array.isArray(value) && rule.items) {
+    if (rule.maxItems !== undefined && value.length > rule.maxItems) fail('node_limit')
+    const itemRule = rule.items
+    value.forEach((item, index) => validate(item, itemRule, `${path}/${index}`))
+  }
+  if (object(value) && rule.properties) {
+    for (const field of rule.required ?? []) {
+      if (!Object.hasOwn(value, field)) throw new InvalidDocument(`${path}/${field}`, 'required')
+    }
+    for (const [field, property] of Object.entries(value)) {
+      const at = `${path}/${field.replaceAll('~', '~0').replaceAll('/', '~1')}`
+      if (!Object.hasOwn(rule.properties, field)) {
+        if (rule.additionalProperties === false) throw new InvalidDocument(at, 'unknown_field')
+        continue
+      }
+      validate(property, rule.properties[field], at)
+    }
+  }
+  if (typeof value === 'number' && rule.minimum !== undefined && rule.maximum !== undefined
+    && (value < rule.minimum || value > rule.maximum)) fail('range')
+  if (typeof value === 'string') {
+    if (rule.maxLength !== undefined && [...value].length > rule.maxLength) fail('length')
+    // A final newline is not part of a valid identifier or color.
+    if (rule.pattern && !new RegExp(rule.pattern.replace(/\$$/, '(?![\\s\\S])')).test(value)) fail('format')
+  }
+}
+
+function checkJson(value: unknown, depth = 1): void {
+  if (typeof value === 'number' && !Number.isFinite(value)
+    || typeof value === 'string' && !wellFormed(value)) throw new InvalidDocument('/', 'invalid_json')
+  if (typeof value === 'number' && Math.abs(value) > Number.MAX_SAFE_INTEGER) throw new InvalidDocument('/', 'number_range')
+  if (value === null || typeof value !== 'object') return
+  if (depth >= limits.jsonDepth) throw new InvalidDocument('/', 'json_depth')
+  for (const [key, child] of Object.entries(value)) {
+    if (!wellFormed(key)) throw new InvalidDocument('/', 'invalid_json')
+    checkJson(child, depth + 1)
+  }
+}
+
+function wellFormed(value: string) {
+  return ![...value].some(char => char.length === 1 && char.charCodeAt(0) >= 0xd800 && char.charCodeAt(0) <= 0xdfff)
+}
+
+export function decodeDocument(json: string): Document {
+  function checkBytes(text: string) {
+    if (new TextEncoder().encode(text).length > limits.bytes) throw new InvalidDocument('/', 'payload_limit')
+  }
+
+  checkBytes(json)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(json)
+  } catch {
+    throw new InvalidDocument('/', 'invalid_json')
+  }
+  checkJson(parsed)
+  validate(parsed, schema, '')
+  const draft = parsed as Document
+  const ids = new Set<string>()
+
+  function normalize(nodes: Element[], path: string, depth: number) {
+    for (const [index, node] of nodes.entries()) {
+      const at = `${path}/${index}`
+      if (depth > limits.depth) throw new InvalidDocument(at, 'depth_limit')
+      if (ids.has(node.id)) throw new InvalidDocument(`${at}/id`, 'duplicate_id')
+      if (ids.size >= limits.nodes) throw new InvalidDocument(at, 'node_limit')
+      ids.add(node.id)
+
+      const widget = Object.hasOwn(widgets, node.type) ? widgets[node.type][node.widget_version] : undefined
+      if (widget) {
+        if (!widget.children && node.children.length > 0) throw new InvalidDocument(`${at}/children`, 'invalid_nesting')
+        validate(node.props, widget.props, `${at}/props`)
+        node.props = { ...widget.defaults, ...node.props }
+      }
+      normalize(node.children, `${at}/children`, depth + 1)
+    }
+  }
+
+  normalize(draft.elements, '/elements', 1)
+  checkBytes(JSON.stringify(draft))
+  return draft
+}

@@ -1,0 +1,291 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PageAssembly document v1",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "document_id": {
+      "$ref": "#/$defs/uuid"
+    },
+    "settings": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 255
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/node"
+      },
+      "maxItems": 500
+    }
+  },
+  "required": [
+    "schema_version",
+    "document_id",
+    "settings",
+    "elements"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "maxLength": 36,
+      "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+    },
+    "node": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "type": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_.-]*$"
+        },
+        "widget_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        },
+        "props": {
+          "type": "object"
+        },
+        "styles": {
+          "$ref": "#/$defs/styles"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          },
+          "maxItems": 500
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "widget_version",
+        "props",
+        "styles",
+        "children"
+      ],
+      "additionalProperties": false
+    },
+    "declarations": {
+      "type": "object",
+      "properties": {
+        "align": {
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ]
+        },
+        "gap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 128
+        },
+        "padding": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 256
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "color_token": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z][a-z0-9_-]*$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "styles": {
+      "type": "object",
+      "properties": {
+        "desktop": {
+          "type": "object",
+          "properties": {
+            "default": {
+              "$ref": "#/$defs/declarations"
+            },
+            "hover": {
+              "$ref": "#/$defs/declarations"
+            },
+            "focus": {
+              "$ref": "#/$defs/declarations"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "tablet": {
+          "type": "object",
+          "properties": {
+            "default": {
+              "$ref": "#/$defs/declarations"
+            },
+            "hover": {
+              "$ref": "#/$defs/declarations"
+            },
+            "focus": {
+              "$ref": "#/$defs/declarations"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "mobile": {
+          "type": "object",
+          "properties": {
+            "default": {
+              "$ref": "#/$defs/declarations"
+            },
+            "hover": {
+              "$ref": "#/$defs/declarations"
+            },
+            "focus": {
+              "$ref": "#/$defs/declarations"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    }
+  },
+  "x-pageassembly": {
+    "limits": {
+      "bytes": 262144,
+      "nodes": 500,
+      "depth": 16,
+      "jsonDepth": 72
+    },
+    "widgets": {
+      "container": {
+        "1": {
+          "children": true,
+          "props": {
+            "type": "object",
+            "properties": {
+              "layout": {
+                "enum": [
+                  "stack",
+                  "row",
+                  "grid"
+                ]
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "defaults": {
+            "layout": "stack"
+          }
+        }
+      },
+      "heading": {
+        "1": {
+          "children": false,
+          "props": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 8192
+              },
+              "level": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "defaults": {
+            "text": "",
+            "level": 2
+          }
+        }
+      },
+      "text": {
+        "1": {
+          "children": false,
+          "props": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 8192
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "defaults": {
+            "text": ""
+          }
+        }
+      },
+      "image": {
+        "1": {
+          "children": false,
+          "props": {
+            "type": "object",
+            "properties": {
+              "asset_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "alt": {
+                "type": "string",
+                "maxLength": 512
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "defaults": {
+            "alt": ""
+          }
+        }
+      },
+      "button": {
+        "1": {
+          "children": false,
+          "props": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string",
+                "maxLength": 512
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "defaults": {
+            "label": ""
+          }
+        }
+      }
+    }
+  }
+}

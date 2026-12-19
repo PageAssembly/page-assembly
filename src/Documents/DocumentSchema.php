@@ -1,0 +1,183 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PageAssembly\PageAssembly\Documents;
+
+use JsonException;
+use stdClass;
+
+final class DocumentSchema
+{
+    public const int VERSION = 1;
+
+    private const int JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_LINE_TERMINATORS;
+
+    /** @var array<string, mixed> */
+    private readonly array $schema;
+
+    public function __construct()
+    {
+        $path = dirname(__DIR__, 2).'/resources/document/v1.schema.json';
+        $this->schema = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /** @return array{bytes: positive-int, nodes: positive-int, depth: positive-int, jsonDepth: positive-int} */
+    public function limits(): array
+    {
+        return $this->schema['x-pageassembly']['limits'];
+    }
+
+    public function decode(string $json): CanonicalDocument
+    {
+        if (strlen($json) > $this->limits()['bytes']) {
+            throw new InvalidDocument('/', 'payload_limit');
+        }
+
+        try {
+            $draft = json_decode($json, depth: $this->limits()['jsonDepth'], flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $error) {
+            throw new InvalidDocument('/', $error->getCode() === JSON_ERROR_DEPTH ? 'json_depth' : 'invalid_json');
+        }
+
+        return $this->normalize($draft);
+    }
+
+    public function normalize(mixed $draft): CanonicalDocument
+    {
+        // A JSON round-trip detaches caller state and applies the same wire bounds to PHP callers.
+        try {
+            $json = $this->encode($draft);
+            $draft = json_decode($json, depth: $this->limits()['jsonDepth'], flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $error) {
+            throw new InvalidDocument('/', $error->getCode() === JSON_ERROR_DEPTH ? 'json_depth' : 'invalid_json');
+        }
+
+        if (! $draft instanceof stdClass) {
+            throw new InvalidDocument('/', 'type');
+        }
+
+        $this->checkNumbers($draft);
+        $this->validate($draft, $this->schema, '');
+        $ids = [];
+        $this->normalizeNodes($draft->elements, '/elements', 1, $ids);
+        $this->encode($draft);
+
+        return new CanonicalDocument($draft->document_id, $draft->settings, $draft->elements);
+    }
+
+    public function encode(mixed $draft): string
+    {
+        $json = json_encode($draft, self::JSON_FLAGS, $this->limits()['jsonDepth']);
+        if (strlen($json) > $this->limits()['bytes']) {
+            throw new InvalidDocument('/', 'payload_limit');
+        }
+
+        return $json;
+    }
+
+    private function checkNumbers(mixed $value): void
+    {
+        if ((is_int($value) || is_float($value)) && abs($value) > 9007199254740991) {
+            throw new InvalidDocument('/', 'number_range');
+        }
+
+        if ($value instanceof stdClass) {
+            $value = get_object_vars($value);
+        }
+        if (is_array($value)) {
+            foreach ($value as $child) {
+                $this->checkNumbers($child);
+            }
+        }
+    }
+
+    /** @param array<string, true> $ids */
+    private function normalizeNodes(mixed $nodes, string $path, int $depth, array &$ids): void
+    {
+        $limits = $this->limits();
+        foreach ($nodes as $index => $node) {
+            $at = "{$path}/{$index}";
+            if ($depth > $limits['depth']) {
+                throw new InvalidDocument($at, 'depth_limit');
+            }
+            $id = $node->id;
+            if (! is_string($id)) {
+                throw new InvalidDocument("{$at}/id", 'type');
+            }
+            if (isset($ids[$id])) {
+                throw new InvalidDocument("{$at}/id", 'duplicate_id');
+            }
+            if (count($ids) >= $limits['nodes']) {
+                throw new InvalidDocument($at, 'node_limit');
+            }
+            $ids[$id] = true;
+
+            $widget = $this->schema['x-pageassembly']['widgets'][$node->type][$node->widget_version] ?? null;
+            if ($widget !== null) {
+                if (! $widget['children'] && $node->children !== []) {
+                    throw new InvalidDocument("{$at}/children", 'invalid_nesting');
+                }
+                $this->validate($node->props, $widget['props'], "{$at}/props");
+                foreach ($widget['defaults'] as $name => $default) {
+                    if (! property_exists($node->props, $name)) {
+                        $node->props->{$name} = $default;
+                    }
+                }
+            }
+
+            $this->normalizeNodes($node->children, "{$at}/children", $depth + 1, $ids);
+        }
+    }
+
+    /** @param array<string, mixed> $rule */
+    private function validate(mixed $value, array $rule, string $path): void
+    {
+        if (isset($rule['$ref'])) {
+            $this->validate($value, $this->schema['$defs'][substr($rule['$ref'], 8)], $path);
+
+            return;
+        }
+
+        $reason = match (true) {
+            isset($rule['const']) && $rule['const'] !== $value => 'unsupported_version',
+            isset($rule['enum']) && ! in_array($value, $rule['enum'], true) => 'option',
+            ($rule['type'] ?? null) === 'object' && ! $value instanceof stdClass => 'type',
+            ($rule['type'] ?? null) === 'array' && ! is_array($value) => 'type',
+            ($rule['type'] ?? null) === 'integer' && ! is_int($value) => 'type',
+            ($rule['type'] ?? null) === 'string' && ! is_string($value) => 'type',
+            is_array($value) && isset($rule['maxItems']) && count($value) > $rule['maxItems'] => 'node_limit',
+            is_int($value) && isset($rule['minimum']) && ($value < $rule['minimum'] || $value > $rule['maximum']) => 'range',
+            is_string($value) && isset($rule['maxLength']) && mb_strlen($value, 'UTF-8') > $rule['maxLength'] => 'length',
+            is_string($value) && isset($rule['pattern']) && preg_match('~'.$rule['pattern'].'~D', $value) !== 1 => 'format',
+            default => null,
+        };
+
+        if ($reason !== null) {
+            throw new InvalidDocument($path === '' ? '/' : $path, $reason);
+        }
+
+        if ($value instanceof stdClass && isset($rule['properties'])) {
+            foreach ($rule['required'] as $field) {
+                if (! property_exists($value, $field)) {
+                    throw new InvalidDocument("{$path}/{$field}", 'required');
+                }
+            }
+            foreach (get_object_vars($value) as $field => $property) {
+                $pointer = $path.'/'.str_replace(['~', '/'], ['~0', '~1'], (string) $field);
+                if (! isset($rule['properties'][$field])) {
+                    if (($rule['additionalProperties'] ?? true) === false) {
+                        throw new InvalidDocument($pointer, 'unknown_field');
+                    }
+
+                    continue;
+                }
+                $this->validate($property, $rule['properties'][$field], $pointer);
+            }
+        } elseif (is_array($value) && isset($rule['items'])) {
+            foreach ($value as $index => $item) {
+                $this->validate($item, $rule['items'], "{$path}/{$index}");
+            }
+        }
+    }
+}

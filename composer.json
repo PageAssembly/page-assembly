@@ -4,6 +4,12 @@
     "license": "MIT",
     "require": {
         "php": "~8.4.0",
+        "illuminate/auth": "^13.0",
+        "illuminate/cache": "^13.0",
+        "illuminate/database": "^13.0",
+        "illuminate/http": "^13.0",
+        "illuminate/pagination": "^13.0",
+        "illuminate/routing": "^13.0",
         "illuminate/support": "^13.0"
     },
     "autoload": {
