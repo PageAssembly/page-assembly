@@ -33,6 +33,14 @@ Save, update, delete and restore require the strong `If-Match` version obtained 
 
 ## Document contract
 
-[The v1 schema](resources/document/v1.schema.json) supplies structural rules, widget-version defaults and limits to the PHP and [TypeScript](resources/document/document.ts) validators. Use `DocumentSchema::decode()` in PHP or `decodeDocument()` in TypeScript to parse and normalize a JSON draft. The PHP validator returns a `CanonicalDocument` that serializes using the shared v1 shape. Both enforce a 256 KiB UTF-8 payload limit, 500 total nodes, 16 element levels and the shared JSON nesting ceiling. Known leaf widgets reject children. Unknown widget types or versions retain opaque props and remain draft data. Consumers must treat text as text and render only trusted widget implementations.
+[The v1 schema](resources/document/v1.schema.json) supplies structural rules, widget-version defaults and limits to the PHP and [TypeScript](resources/document/document.ts) validators. Use `DocumentSchema::decode()` in PHP or `decodeDocument()` in TypeScript to parse and normalize a JSON draft. The PHP validator returns a `CanonicalDocument` that serializes using the shared v1 shape.
 
-Schema migration steps act on copies of stored snapshots with explicit source versions. A restore appends a copy and preserves prior revisions. Neither draft writes nor restoration change a published revision pointer. Publication and the editor integration are separate milestones.
+Both validators enforce a 256 KiB UTF-8 limit on the input JSON and on compact JSON after defaults, with ceilings of 500 nodes, 16 element levels and 71 nested JSON containers including the root. Numbers must be finite with magnitude at most 9,007,199,254,740,991. Integral values such as `1`, `1.0` and `1e0` normalize to the same integer. Strings and keys must contain valid Unicode scalar values. Keys may not begin with U+0000.
+
+Known leaf widgets reject children. Unknown widget types and versions preserve opaque draft props within the same resource limits, and their node envelopes, styles and descendants still undergo validation. Consumers must treat text as text and render only trusted widget implementations.
+
+## Revision guarantees
+
+The repository appends immutable snapshots and verifies their stored checksum and document identity on read. Schema migration operates on a copy. A restore appends a new draft and preserves prior revisions. Draft writes and restoration leave the published revision pointer untouched.
+
+Use the document API or repository for document lifecycle writes. The repository returns materialized results for lists and exposes no revision update or delete operation. Eloquent model events guard normal revision instance updates and deletes. Direct database writes, bulk Eloquent operations and writes with model events disabled are trusted host operations outside these guarantees. The checksum verifies stored snapshot bytes and offers no protection against a database writer who can replace both snapshot and checksum.

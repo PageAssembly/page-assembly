@@ -33,7 +33,9 @@ final class PageAssemblyServiceProvider extends ServiceProvider
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->publishes([__DIR__.'/../config/pageassembly.php' => config_path('pageassembly.php')], 'pageassembly-config');
 
-        Gate::policy(Document::class, DocumentPolicy::class);
+        if (Gate::getPolicyFor(Document::class) === null) {
+            Gate::policy(Document::class, DocumentPolicy::class);
+        }
         if (! config()->boolean('pageassembly.api.enabled')) {
             return;
         }

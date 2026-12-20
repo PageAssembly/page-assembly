@@ -88,16 +88,36 @@ function validate(value: unknown, rule: Rule, path: string): void {
   }
 }
 
-function checkJson(value: unknown, depth = 1): void {
-  if (typeof value === 'number' && !Number.isFinite(value)
-    || typeof value === 'string' && !wellFormed(value)) throw new InvalidDocument('/', 'invalid_json')
-  if (typeof value === 'number' && Math.abs(value) > Number.MAX_SAFE_INTEGER) throw new InvalidDocument('/', 'number_range')
-  if (value === null || typeof value !== 'object') return
-  if (depth >= limits.jsonDepth) throw new InvalidDocument('/', 'json_depth')
-  for (const [key, child] of Object.entries(value)) {
-    if (!wellFormed(key)) throw new InvalidDocument('/', 'invalid_json')
-    checkJson(child, depth + 1)
+function checkJsonTokens(json: string): void {
+  let depth = 0
+  // Inspect strings and containers even when a later object member shadows them.
+  for (const [token, isKey] of json.matchAll(/"(?:[^"\\]|\\.)*"(\s*:)?|[[\]{}]/g)) {
+    if (token === '{' || token === '[') {
+      if (++depth >= limits.jsonDepth) throw new InvalidDocument('/', 'json_depth')
+    } else if (token === '}' || token === ']') {
+      depth--
+    } else if (token.includes('\\u')) {
+      const value: string = JSON.parse(isKey ? token.slice(0, -1) : token)
+      if (!wellFormed(value) || isKey && value.startsWith('\0')) {
+        throw new InvalidDocument('/', 'invalid_json')
+      }
+    }
   }
+}
+
+function normalizeNumbers(value: Json): Json {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new InvalidDocument('/', 'invalid_json')
+    if (Math.abs(value) > Number.MAX_SAFE_INTEGER) throw new InvalidDocument('/', 'number_range')
+    return value === 0 ? 0 : value
+  }
+  if (Array.isArray(value)) {
+    return value.map(normalizeNumbers)
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) value[key] = normalizeNumbers(child)
+  }
+  return value
 }
 
 function wellFormed(value: string) {
@@ -110,13 +130,15 @@ export function decodeDocument(json: string): Document {
   }
 
   checkBytes(json)
-  let parsed: unknown
+  if (!wellFormed(json)) throw new InvalidDocument('/', 'invalid_json')
+  let parsed: Json
   try {
     parsed = JSON.parse(json)
   } catch {
     throw new InvalidDocument('/', 'invalid_json')
   }
-  checkJson(parsed)
+  checkJsonTokens(json)
+  parsed = normalizeNumbers(parsed)
   validate(parsed, schema, '')
   const draft = parsed as Document
   const ids = new Set<string>()

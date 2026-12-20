@@ -30,34 +30,35 @@ final class DocumentSchema
 
     public function decode(string $json): CanonicalDocument
     {
+        return $this->normalizeParsed($this->parse($json));
+    }
+
+    public function parse(string $json): mixed
+    {
         if (strlen($json) > $this->limits()['bytes']) {
             throw new InvalidDocument('/', 'payload_limit');
         }
 
         try {
-            $draft = json_decode($json, depth: $this->limits()['jsonDepth'], flags: JSON_THROW_ON_ERROR);
+            return json_decode($json, depth: $this->limits()['jsonDepth'], flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $error) {
             throw new InvalidDocument('/', $error->getCode() === JSON_ERROR_DEPTH ? 'json_depth' : 'invalid_json');
         }
-
-        return $this->normalize($draft);
     }
 
     public function normalize(mixed $draft): CanonicalDocument
     {
         // A JSON round-trip detaches caller state and applies the same wire bounds to PHP callers.
-        try {
-            $json = $this->encode($draft);
-            $draft = json_decode($json, depth: $this->limits()['jsonDepth'], flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $error) {
-            throw new InvalidDocument('/', $error->getCode() === JSON_ERROR_DEPTH ? 'json_depth' : 'invalid_json');
-        }
+        return $this->decode($this->encode($draft));
+    }
 
+    private function normalizeParsed(mixed $draft): CanonicalDocument
+    {
+        $draft = $this->normalizeNumbers($draft);
         if (! $draft instanceof stdClass) {
             throw new InvalidDocument('/', 'type');
         }
 
-        $this->checkNumbers($draft);
         $this->validate($draft, $this->schema, '');
         $ids = [];
         $this->normalizeNodes($draft->elements, '/elements', 1, $ids);
@@ -68,7 +69,39 @@ final class DocumentSchema
 
     public function encode(mixed $draft): string
     {
-        $json = json_encode($draft, self::JSON_FLAGS, $this->limits()['jsonDepth']);
+        // Use shortest round-trip representations independently of the host's PHP settings.
+        $precision = ini_set('serialize_precision', '-1');
+        try {
+            $json = json_encode($draft, self::JSON_FLAGS, $this->limits()['jsonDepth']);
+        } catch (JsonException $error) {
+            throw new InvalidDocument('/', $error->getCode() === JSON_ERROR_DEPTH ? 'json_depth' : 'invalid_json');
+        } finally {
+            if ($precision !== false) {
+                ini_set('serialize_precision', $precision);
+            }
+        }
+
+        // PHP uses scientific notation below 1e-4. Match JSON.stringify's spelling
+        // so the compact byte limit is identical, and leave all string tokens alone.
+        $json = preg_replace_callback(
+            <<<'REGEX'
+                ~"(?:[^"\\]++|(?:\\.)++)*+"(*SKIP)(*F)|(-?)([0-9])(?:\.([0-9]+))?e-([0-9]+)|-0(?=[,}\]]|\z)~
+                REGEX,
+            static function (array $match): string {
+                if ($match[0] === '-0') {
+                    return '0';
+                }
+
+                [, $sign, $digit, $fraction, $exponent] = $match;
+                $fraction = rtrim($fraction, '0');
+                if ((int) $exponent <= 6) {
+                    return $sign.'0.'.str_repeat('0', (int) $exponent - 1).$digit.$fraction;
+                }
+
+                return $sign.$digit.($fraction === '' ? '' : '.'.$fraction).'e-'.$exponent;
+            },
+            $json,
+        ) ?? throw new InvalidDocument('/', 'invalid_json');
         if (strlen($json) > $this->limits()['bytes']) {
             throw new InvalidDocument('/', 'payload_limit');
         }
@@ -76,20 +109,32 @@ final class DocumentSchema
         return $json;
     }
 
-    private function checkNumbers(mixed $value): void
+    private function normalizeNumbers(mixed $value): mixed
     {
-        if ((is_int($value) || is_float($value)) && abs($value) > 9007199254740991) {
-            throw new InvalidDocument('/', 'number_range');
+        if (is_float($value) && ! is_finite($value)) {
+            throw new InvalidDocument('/', 'invalid_json');
+        }
+        if (is_int($value) || is_float($value)) {
+            if (abs($value) > 9007199254740991) {
+                throw new InvalidDocument('/', 'number_range');
+            }
+            if (is_float($value) && floor($value) === $value) {
+                return (int) $value;
+            }
         }
 
         if ($value instanceof stdClass) {
-            $value = get_object_vars($value);
-        }
-        if (is_array($value)) {
-            foreach ($value as $child) {
-                $this->checkNumbers($child);
+            foreach (get_object_vars($value) as $key => $child) {
+                $value->{$key} = $this->normalizeNumbers($child);
             }
         }
+        if (is_array($value)) {
+            foreach ($value as $key => $child) {
+                $value[$key] = $this->normalizeNumbers($child);
+            }
+        }
+
+        return $value;
     }
 
     /** @param array<string, true> $ids */

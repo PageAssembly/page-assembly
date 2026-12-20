@@ -34,7 +34,7 @@ final readonly class DocumentController
         $scope = $this->scope($request);
         Gate::authorize('viewAny', [Document::class, $scope]);
 
-        return DocumentResource::collection($this->documents->documents($scope)->orderBy('id')->cursorPaginate(25))
+        return DocumentResource::collection($this->documents->listDocuments($scope))
             ->response()->header('Cache-Control', 'private, no-store');
     }
 
@@ -74,11 +74,11 @@ final readonly class DocumentController
     public function update(Request $request, string $document): JsonResponse
     {
         $scope = $this->scope($request);
-        $this->authorized($scope, $document, 'update');
+        $authorized = $this->authorized($scope, $document, 'update');
 
-        return $this->modify(function () use ($request, $scope, $document): JsonResponse {
+        return $this->modify(function () use ($request, $scope, $authorized): JsonResponse {
             $metadata = $this->metadata($request);
-            $model = $this->documents->update($scope, $document, $this->version($request), $metadata);
+            $model = $this->documents->update($scope, $authorized->id, $this->version($request, $authorized), $metadata);
 
             return $this->document($scope, $model);
         });
@@ -87,10 +87,10 @@ final readonly class DocumentController
     public function delete(Request $request, string $document): Response|JsonResponse
     {
         $scope = $this->scope($request);
-        $this->authorized($scope, $document, 'delete');
+        $authorized = $this->authorized($scope, $document, 'delete');
 
-        return $this->modify(function () use ($request, $scope, $document): Response {
-            $this->documents->delete($scope, $document, $this->version($request));
+        return $this->modify(function () use ($request, $scope, $authorized): Response {
+            $this->documents->delete($scope, $authorized->id, $this->version($request, $authorized));
 
             return response()->noContent();
         });
@@ -99,12 +99,12 @@ final readonly class DocumentController
     public function saveDraft(Request $request, string $document): JsonResponse
     {
         $scope = $this->scope($request);
-        $this->authorized($scope, $document, 'update');
+        $authorized = $this->authorized($scope, $document, 'update');
 
-        return $this->modify(function () use ($request, $scope, $document): JsonResponse {
-            $version = $this->version($request);
+        return $this->modify(function () use ($request, $scope, $authorized): JsonResponse {
+            $version = $this->version($request, $authorized);
             $tree = $this->schema->decode($this->json($request));
-            $model = $this->documents->save($scope, $document, $version, $tree);
+            $model = $this->documents->save($scope, $authorized->id, $version, $tree);
 
             return $this->document($scope, $model);
         });
@@ -115,8 +115,7 @@ final readonly class DocumentController
         $scope = $this->scope($request);
         $this->authorized($scope, $document, 'view');
 
-        return RevisionResource::collection($this->documents->revisions($scope, $document)
-            ->cursorPaginate(25, ['id', 'document_id', 'number', 'schema_version', 'checksum', 'author_id', 'created_at']))
+        return RevisionResource::collection($this->documents->listRevisions($scope, $document))
             ->response()->header('Cache-Control', 'private, no-store');
     }
 
@@ -134,10 +133,10 @@ final readonly class DocumentController
     public function restore(Request $request, string $document, string $revision): JsonResponse
     {
         $scope = $this->scope($request);
-        $this->authorized($scope, $document, 'update');
+        $authorized = $this->authorized($scope, $document, 'update');
 
-        return $this->modify(function () use ($request, $scope, $document, $revision): JsonResponse {
-            $model = $this->documents->restore($scope, $document, $this->version($request), $revision);
+        return $this->modify(function () use ($request, $scope, $authorized, $revision): JsonResponse {
+            $model = $this->documents->restore($scope, $authorized->id, $this->version($request, $authorized), $revision);
 
             return $this->document($scope, $model);
         });
@@ -203,14 +202,19 @@ final readonly class DocumentController
         return new DocumentMetadata($data->slug ?? null, $data->locale ?? null);
     }
 
-    private function version(Request $request): int
+    private function version(Request $request, Document $authorized): int
     {
         $header = $request->header('If-Match');
         abort_if($header === null, 428, 'A strong If-Match header is required.');
         abort_unless(preg_match('/\A"([1-9][0-9]{0,15})"\z/', $header, $match) === 1
             && (int) $match[1] < 9007199254740991, 400, 'Invalid If-Match document version.');
 
-        return (int) $match[1];
+        $version = (int) $match[1];
+        if ($authorized->lock_version !== $version) {
+            throw new StaleDocument;
+        }
+
+        return $version;
     }
 
     /**

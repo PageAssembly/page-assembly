@@ -6,6 +6,8 @@ namespace PageAssembly\PageAssembly\Documents;
 
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use LogicException;
@@ -15,8 +17,14 @@ final readonly class DocumentRepository
 {
     public function __construct(private DocumentSchema $schema, private SchemaMigrator $migrator) {}
 
+    /** @return CursorPaginator<int, Document> */
+    public function listDocuments(DocumentScope $scope): CursorPaginator
+    {
+        return $this->documents($scope)->orderBy('id')->cursorPaginate(25);
+    }
+
     /** @return Builder<Document> */
-    public function documents(DocumentScope $scope): Builder
+    private function documents(DocumentScope $scope): Builder
     {
         return Document::query()->where('tenant_id', $this->tenantKey($scope))->where('owner_id', $scope->ownerKey());
     }
@@ -26,12 +34,20 @@ final readonly class DocumentRepository
         return $this->documents($scope)->findOrFail($id);
     }
 
-    /** @return Builder<Revision> */
-    public function revisions(DocumentScope $scope, string $id): Builder
+    /** @return CursorPaginator<int, Revision> */
+    public function listRevisions(DocumentScope $scope, string $id): CursorPaginator
     {
-        $document = $this->find($scope, $id);
+        $this->find($scope, $id);
 
-        return Revision::query()->where('document_id', $document->id)->orderByDesc('number');
+        return $this->revisions($scope, $id)->orderByDesc('number')
+            ->cursorPaginate(25, ['id', 'document_id', 'number', 'schema_version', 'checksum', 'author_id', 'created_at']);
+    }
+
+    /** @return Builder<Revision> */
+    private function revisions(DocumentScope $scope, string $id): Builder
+    {
+        return Revision::query()->where('document_id', $id)
+            ->whereIn('document_id', $this->documents($scope)->whereKey($id)->select('id'));
     }
 
     public function revision(DocumentScope $scope, string $id, string $revision): Revision
@@ -41,11 +57,19 @@ final readonly class DocumentRepository
 
     public function draft(DocumentScope $scope, Document $document): Revision
     {
+        if ($document->trashed()) {
+            throw (new ModelNotFoundException)->setModel(Document::class, [$document->id]);
+        }
+
         if ($document->draft_revision_id === null) {
             throw new LogicException('A persisted active document must have a draft revision.');
         }
 
-        return $this->revision($scope, $document->id, $document->draft_revision_id);
+        // Use the pointer captured with this document version. An in-flight response
+        // can finish if a later request soft-deletes the already selected document.
+        return Revision::query()->where('document_id', $document->id)
+            ->whereIn('document_id', $this->documents($scope)->withTrashed()->whereKey($document->id)->select('id'))
+            ->findOrFail($document->draft_revision_id);
     }
 
     public function create(DocumentScope $scope, DocumentMetadata $metadata): Document
@@ -70,15 +94,21 @@ final readonly class DocumentRepository
         }
 
         if ($revision->schema_version === DocumentSchema::VERSION) {
-            return $this->schema->decode($revision->snapshot);
+            $document = $this->schema->decode($revision->snapshot);
+        } else {
+            $tree = $this->schema->parse($revision->snapshot);
+            if (! $tree instanceof stdClass || ($tree->schema_version ?? null) !== $revision->schema_version) {
+                throw new LogicException('Revision snapshot does not match its schema version.');
+            }
+
+            $document = $this->schema->normalize($this->migrator->upgrade($tree));
         }
 
-        $tree = json_decode($revision->snapshot, depth: $this->schema->limits()['jsonDepth'], flags: JSON_THROW_ON_ERROR);
-        if (! $tree instanceof stdClass) {
-            throw new InvalidDocument('/', 'type');
+        if ($document->documentId !== $revision->document_id) {
+            throw new LogicException('Revision snapshot does not match its document.');
         }
 
-        return $this->schema->normalize($this->migrator->upgrade($tree));
+        return $document;
     }
 
     public function save(DocumentScope $scope, string $id, int $version, CanonicalDocument $tree): Document
