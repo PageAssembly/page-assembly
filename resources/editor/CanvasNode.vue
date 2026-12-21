@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Element } from '../document/document'
+import RichTextPreview from './RichTextPreview'
+import { emptyRichText, type RichNode } from '../document/rich-text'
 import { knownType, type Target } from './commands'
 
 const props = defineProps<{ node: Element; selection: string | null; hint?: Target }>()
@@ -8,8 +10,7 @@ const kind = computed(() => knownType(props.node))
 const layout = computed(() => kind.value === 'container' ? String(props.node.props.layout) : 'stack')
 const label = computed(() => kind.value === 'button' ? props.node.props.label : props.node.props.text)
 const heading = computed(() => `h${props.node.props.level}`)
-const marks = { plain: 'span', strong: 'strong', emphasis: 'em', underline: 'u' }
-const segments = computed(() => props.node.props.rich_text as { text: string; mark: keyof typeof marks }[] | undefined)
+const richText = computed(() => (props.node.props.rich_text ?? emptyRichText) as RichNode)
 const details = computed(() => props.node.props.details as { text: string }[] | undefined)
 </script>
 
@@ -23,7 +24,7 @@ const details = computed(() => props.node.props.details as { text: string }[] | 
     <div class="node-content">
       <component :is="heading" v-if="kind === 'heading'" data-inline="text">{{ label }}</component>
       <template v-else-if="kind === 'text'">
-        <p v-if="node.props.formatted" class="rich-text"><component :is="marks[part.mark]" v-for="(part, index) in segments" :key="index">{{ part.text }}</component></p>
+        <RichTextPreview v-if="node.props.formatted" :document="richText" />
         <p v-else data-inline="text">{{ label }}</p>
         <ul v-if="details?.length"><li v-for="(item, index) in details" :key="index">{{ item.text }}</li></ul>
       </template>

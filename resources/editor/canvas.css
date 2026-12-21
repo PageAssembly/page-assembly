@@ -34,3 +34,12 @@ body { margin: 0; }
 [data-axis="x"][data-edge="after"]::after { right: -3px; }
 .inline-editor { width: 100%; min-height: 36px; border: 1px solid #769987; border-radius: 4px; padding: 6px; font: inherit; color: inherit; background: #fff; }
 .inline-recovery { position: sticky; bottom: 0; z-index: 2; padding: 10px 24px; background: #fff2dd; color: #644018; }
+
+.rich-text > :first-child { margin-block-start: 0; }
+.rich-text > :last-child { margin-block-end: 0; }
+.rich-text .rich-align-left { text-align: left; }
+.rich-text .rich-align-center { text-align: center; }
+.rich-text .rich-align-right { text-align: right; }
+.rich-text .rich-align-justify { text-align: justify; }
+.rich-text pre { white-space: pre-wrap; }
+.rich-text blockquote { margin-inline: 0; padding-inline-start: 1em; border-inline-start: 2px solid currentColor; }

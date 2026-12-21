@@ -14,12 +14,13 @@ final readonly class CanonicalDocument implements JsonSerializable
         public string $documentId,
         public stdClass $settings,
         public array $elements,
+        public int $schemaVersion = DocumentSchema::VERSION,
     ) {}
 
     public function jsonSerialize(): stdClass
     {
         return (object) [
-            'schema_version' => DocumentSchema::VERSION,
+            'schema_version' => $this->schemaVersion,
             'document_id' => $this->documentId,
             'settings' => $this->settings,
             'elements' => $this->elements,

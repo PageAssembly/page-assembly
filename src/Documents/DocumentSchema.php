@@ -9,16 +9,16 @@ use stdClass;
 
 final class DocumentSchema
 {
-    public const int VERSION = 1;
+    public const int VERSION = 2;
 
     private const int JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_LINE_TERMINATORS;
 
     /** @var array<string, mixed> */
     private readonly array $schema;
 
-    public function __construct()
+    public function __construct(private readonly int $version = self::VERSION)
     {
-        $path = dirname(__DIR__, 2).'/resources/document/v1.schema.json';
+        $path = dirname(__DIR__, 2).'/resources/document/v'.$this->version.'.schema.json';
         $this->schema = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
     }
 
@@ -30,7 +30,12 @@ final class DocumentSchema
 
     public function decode(string $json): CanonicalDocument
     {
-        return $this->normalizeParsed($this->parse($json));
+        $draft = $this->parse($json);
+        if ($this->version === self::VERSION && $draft instanceof stdClass && in_array($draft->schema_version ?? null, [1, 1.0], true)) {
+            return $this->normalize((new SchemaMigrator)->upgrade($this->normalizeNumbers((new self(1))->parse($json))));
+        }
+
+        return $this->normalizeParsed($draft);
     }
 
     public function parse(string $json): mixed
@@ -65,7 +70,7 @@ final class DocumentSchema
         $this->normalizeNodes($draft->elements, '/elements', 1, $ids);
         $this->encode($draft);
 
-        return new CanonicalDocument($draft->document_id, $draft->settings, $draft->elements);
+        return new CanonicalDocument($draft->document_id, $draft->settings, $draft->elements, $this->version);
     }
 
     public function validateStyleSettings(stdClass $settings): void
@@ -179,6 +184,10 @@ final class DocumentSchema
                     throw new InvalidDocument("{$at}/children", 'invalid_nesting');
                 }
                 $this->validate($node->props, $widget['props'], "{$at}/props");
+                if ($this->version === self::VERSION && $node->type === 'text' && $node->widget_version === 1 && isset($node->props->rich_text)) {
+                    $count = $text = 0;
+                    $this->validateRichText($node->props->rich_text, "{$at}/props/rich_text", 1, $count, $text);
+                }
                 foreach ($widget['defaults'] as $name => $default) {
                     if (! property_exists($node->props, $name)) {
                         $node->props->{$name} = $default;
@@ -187,6 +196,69 @@ final class DocumentSchema
             }
 
             $this->normalizeNodes($node->children, "{$at}/children", $depth + 1, $ids);
+        }
+    }
+
+    private function validateRichText(stdClass $node, string $path, int $depth, int &$count, int &$text): void
+    {
+        $spec = $this->schema['x-pageassembly']['richText'];
+        if ($depth > $spec['maxDepth']) {
+            throw new InvalidDocument($path, 'depth_limit');
+        }
+        if (++$count > $spec['maxNodes']) {
+            throw new InvalidDocument($path, 'node_limit');
+        }
+        $rule = $spec['nodes'][$node->type] ?? throw new InvalidDocument("{$path}/type", 'option');
+        $this->validate($node->attrs ?? new stdClass, [
+            'type' => 'object',
+            'properties' => $rule['attrs'] ?? [],
+            'required' => $rule['requiredAttrs'] ?? [],
+            'additionalProperties' => false,
+        ], "{$path}/attrs");
+
+        if ($node->type === 'text') {
+            if (! isset($node->text) || $node->text === '') {
+                throw new InvalidDocument("{$path}/text", 'length');
+            }
+            $text += mb_strlen($node->text, 'UTF-8');
+            if ($text > $spec['maxText']) {
+                throw new InvalidDocument("{$path}/text", 'length');
+            }
+        } elseif (isset($node->text)) {
+            throw new InvalidDocument("{$path}/text", 'unknown_field');
+        }
+        $marks = $node->marks ?? [];
+        if (isset($node->marks) && ! ($rule['inline'] ?? false)) {
+            throw new InvalidDocument("{$path}/marks", 'unknown_field');
+        }
+        $seen = [];
+        foreach ($marks as $index => $mark) {
+            $at = "{$path}/marks/{$index}";
+            $attrs = $spec['marks'][$mark->type] ?? throw new InvalidDocument("{$at}/type", 'option');
+            if (isset($seen[$mark->type]) || ($mark->type === 'code' && count($marks) > 1)) {
+                throw new InvalidDocument("{$at}/type", 'option');
+            }
+            $seen[$mark->type] = true;
+            $this->validate($mark->attrs ?? new stdClass, [
+                'type' => 'object',
+                'properties' => $attrs,
+                'required' => array_keys($attrs),
+                'additionalProperties' => false,
+            ], "{$at}/attrs");
+        }
+
+        $children = $node->content ?? [];
+        if (count($children) < ($rule['minChildren'] ?? 0)
+            || (isset($rule['first']) && $children[0]->type !== $rule['first'])
+            || (isset($node->content) && ! isset($rule['children']))) {
+            throw new InvalidDocument("{$path}/content", 'invalid_nesting');
+        }
+        foreach ($children as $index => $child) {
+            $at = "{$path}/content/{$index}";
+            if (! in_array($child->type, $rule['children'], true) || (($rule['plain'] ?? false) && ! empty($child->marks))) {
+                throw new InvalidDocument($at, 'invalid_nesting');
+            }
+            $this->validateRichText($child, $at, $depth + 1, $count, $text);
         }
     }
 

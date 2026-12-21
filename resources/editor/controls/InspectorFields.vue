@@ -7,7 +7,7 @@ import type { Control, Tab } from './types'
 
 const props = defineProps<{
   node: Element; tabs: Tab[]; viewport: Viewport; settings: Document['settings']; styleDefaults: Document['settings']; canvasReady: boolean
-  change: (binding: Tab['binding'], key: string, value: Json | undefined, state: StyleState) => boolean
+  change: (binding: Tab['binding'], key: string, value: Json | undefined, state: StyleState, coalesce?: boolean) => boolean
 }>()
 const emit = defineEmits<{ inline: [] }>()
 const active = ref('Content')
@@ -34,15 +34,18 @@ function field(control: Control) {
     : rule.enum ?? Object.keys(control.labels ?? {}).map(key => rule.type === 'integer' ? Number(key) : key)
   return { control, rule, value, fallback,
     options: choices.map(value => ({ value, label: control.labels?.[String(value)] ?? String(value) })),
-    invalid: invalid.value.has(control.key) }
+    invalid: invalid.value.has(control.key),
+    ...(control.type === 'rich-text' ? { commit: (value: Json, coalesce: boolean) => update(control, value, coalesce) } : {}) }
 }
 
-function update(control: Control, value: Json | undefined) {
+function update(control: Control, value: Json | undefined, coalesce = true) {
   if (value === undefined && invalid.value.has(control.key)) {
     revisions.value.set(control.key, (revisions.value.get(control.key) ?? 0) + 1)
   }
-  if (props.change(tab.value.binding, control.key, value, state.value)) invalid.value.delete(control.key)
+  const accepted = props.change(tab.value.binding, control.key, value, state.value, coalesce)
+  if (accepted) invalid.value.delete(control.key)
   else invalid.value.add(control.key)
+  return accepted
 }
 
 function resettable(control: Control) {
@@ -71,7 +74,7 @@ function resettable(control: Control) {
             <span>{{ control.label }}</span>
             <button type="button" :aria-label="`Reset ${control.label}`" :disabled="!resettable(control)" @click="update(control, undefined)">Reset</button>
           </div>
-          <component :is="registry[control.type]" :key="`${node.id}:${viewport}:${state}:${revisions.get(control.key) ?? 0}`" v-bind="field(control)" @update="update(control, $event)" />
+          <component :is="registry[control.type]" :key="`${node.id}:${tab.binding === 'styles' ? viewport + ':' + state : 'props'}:${revisions.get(control.key) ?? 0}`" v-bind="field(control)" @update="update(control, $event)" />
           <small v-if="invalid.has(control.key)" role="alert">Enter a valid {{ control.label.toLowerCase() }}.</small>
           <small v-else-if="tab.binding === 'styles' && field(control).value === undefined">
             {{ field(control).fallback === undefined ? 'Default' : 'Inherited' }}

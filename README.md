@@ -33,9 +33,9 @@ Save, update, delete and restore require the strong `If-Match` version obtained 
 
 ## Document contract
 
-[The v1 schema](resources/document/v1.schema.json) supplies structural rules, widget-version defaults and limits to the PHP and [TypeScript](resources/document/document.ts) validators. Use `DocumentSchema::decode()` in PHP or `decodeDocument()` in TypeScript to parse and normalize a JSON draft. The PHP validator returns a `CanonicalDocument` that serializes using the shared v1 shape.
+[The v2 schema](resources/document/v2.schema.json) supplies structural rules, widget-version defaults and limits to the PHP and [TypeScript](resources/document/document.ts) validators. Use `DocumentSchema::decode()` in PHP or `decodeDocument()` in TypeScript to parse and normalize a draft to v2. Both accept and upgrade valid [v1 documents](resources/document/v1.schema.json). The HTTP API path stays at v1.
 
-Both validators enforce a 256 KiB UTF-8 limit on the input JSON and on compact JSON after defaults, with ceilings of 500 nodes, 16 element levels and 71 nested JSON containers including the root. Numbers must be finite with magnitude at most 9,007,199,254,740,991. Integral values such as `1`, `1.0` and `1e0` normalize to the same integer. Strings and keys must contain valid Unicode scalar values. Keys may not begin with U+0000.
+Both validators enforce a 512 KiB UTF-8 limit for v2 (256 KiB for historical v1 input) on the input JSON and on compact JSON after defaults, with ceilings of 500 nodes, 16 element levels and 71 nested JSON containers including the root. Numbers must be finite with magnitude at most 9,007,199,254,740,991. Integral values such as `1`, `1.0` and `1e0` normalize to the same integer. Strings and keys must contain valid Unicode scalar values. Keys may not begin with U+0000.
 
 Known leaf widgets reject children. Unknown widget types and versions preserve opaque draft props within the same resource limits, and their node envelopes, styles and descendants still undergo validation. Consumers must treat text as text and render only trusted widget implementations.
 
@@ -60,7 +60,7 @@ The Image widget displays an accessible placeholder for its asset reference. The
 
 ## Declarative controls and styles
 
-The authenticated editor serializes the PHP inspector definitions for each built-in widget version. Content fields bind to canonical props. The Style and Advanced tabs edit typed declarations for the selected viewport and state. Reset removes the declaration to reveal the inherited value. Content reset restores the widget default or clears its optional prop. Rich text stores text and allowlisted marks as segments. Image media fields store optional asset UUIDs.
+The authenticated editor serializes the PHP inspector definitions for each built-in widget version. Content fields bind to canonical props. The Style and Advanced tabs edit typed declarations for the selected viewport and state. Reset removes the declaration to reveal the inherited value. Content reset restores the widget default or clears its optional prop. Rich text stores a validated Tiptap JSON tree. The inspector supports paragraphs, headings, marks, alignment, lists, links, blockquotes and code. Its commands share the editor's undo, redo and draft persistence. Image media fields store optional asset UUIDs.
 
 The `pageassembly.styles` configuration accepts `breakpoints` (an optional pair of integer maximum widths), `colors` (token names to six-digit hex colors) and `fonts` (token names to font families). Defaults are 768 px for tablet and 390 px for mobile. Token names use lowercase ASCII, digits, underscores and hyphens and begin with a letter. Font names accept ASCII letters, numbers, spaces and hyphens. For example, an installation can configure:
 
@@ -77,3 +77,12 @@ A canonical draft can set its own breakpoint pair under `settings.breakpoints` a
 Desktop supplies base declarations, tablet applies at or below its maximum width and mobile applies at or below its smaller maximum. Normal rules apply first, followed by hover and focus-within. Within each state the narrower matching rule wins. `StyleCompiler::compile($document, StyleDefaults::configured())` produces the corresponding PHP stylesheet. Selectors use a root `data-pa-document`, node wrappers with `data-node`, and the direct `.node-content` and child-list elements. The canvas applies the same contract without network requests during editing.
 
 Inspector fallback values use this cascade for the selected state. The literal field shows the resolved value, including any winning token, and the token field shows an inherited reference only when a token wins. Reset removes just the selected key, so resetting a token can reveal a literal in the same slot. Missing token references stay visible as unavailable. Clear a numeric, dimension, or format-constrained style declaration with its Reset button. Empty or invalid input preserves the last valid declaration.
+
+### Rich-text content
+
+Text widgets use `props.rich_text` for the Tiptap document when `formatted` is enabled. Store a `doc` root with block children. The shared schema lists legal
+node and mark types, parent/child relations and attributes under `x-pageassembly.richText`. A field allows 12 levels, 512 nodes and 24,576 text code points.
+Links use HTTP(S), same-site paths starting with one slash, or fragments. The canvas creates HTML elements from this validated structure and disables link navigation.
+
+The schema upgrade converts the v1 segments into a paragraph with marked text and preserves their order, whitespace and content. Historical revisions stay as stored.
+Saving or restoring writes a v2 revision. The editor bundle includes the [third-party license notices](resources/editor-dist/LICENSES.md).

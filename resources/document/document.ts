@@ -1,4 +1,6 @@
-import schema from './v1.schema.json'
+import legacy from './v1.schema.json'
+import schema from './v2.schema.json'
+import { migrateSegments, type RichNode } from './rich-text'
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 export type Viewport = 'desktop' | 'tablet' | 'mobile'
@@ -15,7 +17,7 @@ export type Element = {
   styles: Styles
   children: Element[]
 }
-export type Document = { schema_version: 1; document_id: string; settings: { title?: string; breakpoints?: Breakpoints; tokens?: DesignTokens }; elements: Element[] }
+export type Document = { schema_version: 2; document_id: string; settings: { title?: string; breakpoints?: Breakpoints; tokens?: DesignTokens }; elements: Element[] }
 export const limits = Object.freeze(schema['x-pageassembly'].limits)
 
 export class InvalidDocument extends Error {
@@ -42,7 +44,7 @@ type Rule = {
   pattern?: string
 }
 
-type Widget = { children: boolean; props: Rule; defaults: Record<string, string | number> }
+type Widget = { children: boolean; props: Rule; defaults: Record<string, Json> }
 const widgets: Record<string, Record<number, Widget>> = schema['x-pageassembly'].widgets
 const definitions: Record<string, Rule> = schema.$defs
 
@@ -50,9 +52,9 @@ function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function validate(value: unknown, rule: Rule, path: string): void {
+function validate(value: unknown, rule: Rule, path: string, defs: Record<string, Rule> = definitions): void {
   if (rule.$ref) {
-    validate(value, definitions[rule.$ref.slice(8)], path)
+    validate(value, defs[rule.$ref.slice(8)], path, defs)
     return
   }
 
@@ -71,7 +73,7 @@ function validate(value: unknown, rule: Rule, path: string): void {
   if (Array.isArray(value) && rule.items) {
     if (rule.maxItems !== undefined && value.length > rule.maxItems) fail('node_limit')
     const itemRule = rule.items
-    value.forEach((item, index) => validate(item, itemRule, `${path}/${index}`))
+    value.forEach((item, index) => validate(item, itemRule, `${path}/${index}`, defs))
   }
   if (object(value)) {
     if (rule.maxProperties !== undefined && Object.keys(value).length > rule.maxProperties) fail('length')
@@ -80,10 +82,10 @@ function validate(value: unknown, rule: Rule, path: string): void {
     }
     for (const [field, property] of Object.entries(value)) {
       const at = `${path}/${field.replaceAll('~', '~0').replaceAll('/', '~1')}`
-      if (rule.propertyNames) validate(field, rule.propertyNames, at)
+      if (rule.propertyNames) validate(field, rule.propertyNames, at, defs)
       const child = rule.properties && Object.hasOwn(rule.properties, field) ? rule.properties[field] : rule.additionalProperties
       if (child === false) throw new InvalidDocument(at, 'unknown_field')
-      if (child && child !== true) validate(property, child, at)
+      if (child && child !== true) validate(property, child, at, defs)
     }
   }
   if (typeof value === 'number' && rule.minimum !== undefined && rule.maximum !== undefined
@@ -146,7 +148,14 @@ export function decodeDocument(json: string): Document {
   }
   checkJsonTokens(json)
   parsed = normalizeNumbers(parsed)
-  validate(parsed, schema, '')
+  const upgrading = object(parsed) && parsed.schema_version === 1
+  const contract = upgrading ? legacy : schema
+  const rules: Record<string, Rule> = contract.$defs
+  const nodeWidgets: Record<string, Record<number, Widget>> = contract['x-pageassembly'].widgets
+  validate(parsed, contract, '', rules)
+  if (upgrading && new TextEncoder().encode(json).length > legacy['x-pageassembly'].limits.bytes) {
+    throw new InvalidDocument('/', 'payload_limit')
+  }
   const draft = parsed as Document
   const breakpoints = draft.settings.breakpoints
   if (breakpoints && breakpoints.mobile >= breakpoints.tablet) throw new InvalidDocument('/settings/breakpoints/mobile', 'range')
@@ -160,10 +169,13 @@ export function decodeDocument(json: string): Document {
       if (ids.size >= limits.nodes) throw new InvalidDocument(at, 'node_limit')
       ids.add(node.id)
 
-      const widget = Object.hasOwn(widgets, node.type) ? widgets[node.type][node.widget_version] : undefined
+      const widget = Object.hasOwn(nodeWidgets, node.type) ? nodeWidgets[node.type][node.widget_version] : undefined
       if (widget) {
         if (!widget.children && node.children.length > 0) throw new InvalidDocument(`${at}/children`, 'invalid_nesting')
-        validate(node.props, widget.props, `${at}/props`)
+        validate(node.props, widget.props, `${at}/props`, rules)
+        if (!upgrading && node.type === 'text' && node.widget_version === 1 && node.props.rich_text !== undefined) {
+          validateRichText(node.props.rich_text as RichNode, `${at}/props/rich_text`)
+        }
         node.props = { ...widget.defaults, ...node.props }
       }
       normalize(node.children, `${at}/children`, depth + 1)
@@ -171,8 +183,79 @@ export function decodeDocument(json: string): Document {
   }
 
   normalize(draft.elements, '/elements', 1)
+  if (upgrading) {
+    if (new TextEncoder().encode(JSON.stringify(draft)).length > legacy['x-pageassembly'].limits.bytes) {
+      throw new InvalidDocument('/', 'payload_limit')
+    }
+    function upgrade(nodes: Element[]) {
+      for (const node of nodes) {
+        if (node.type === 'text' && node.widget_version === 1 && Array.isArray(node.props.rich_text)) {
+          node.props.rich_text = migrateSegments(node.props.rich_text as { text: string; mark: string }[])
+        }
+        upgrade(node.children)
+      }
+    }
+    upgrade(draft.elements)
+    draft.schema_version = 2
+    return decodeDocument(JSON.stringify(draft))
+  }
   checkBytes(JSON.stringify(draft))
   return draft
+}
+
+type RichRule = { children?: string[]; minChildren?: number; attrs?: Record<string, Rule>; requiredAttrs?: string[]; first?: string; inline?: boolean; plain?: boolean }
+const richSpec = schema['x-pageassembly'].richText
+const richNodes: Record<string, RichRule> = richSpec.nodes
+const richMarks: Record<string, Record<string, Rule>> = richSpec.marks
+
+function validateRichText(root: RichNode, path: string): void {
+  let count = 0
+  let text = 0
+
+  function visit(node: RichNode, at: string, depth: number) {
+    if (depth > richSpec.maxDepth) throw new InvalidDocument(at, 'depth_limit')
+    if (++count > richSpec.maxNodes) throw new InvalidDocument(at, 'node_limit')
+    if (!Object.hasOwn(richNodes, node.type)) throw new InvalidDocument(`${at}/type`, 'option')
+    const rule = richNodes[node.type]
+    validate(node.attrs ?? {}, {
+      type: 'object', properties: rule.attrs, required: rule.requiredAttrs, additionalProperties: false,
+    }, `${at}/attrs`)
+    if (node.type === 'text') {
+      if (!node.text) throw new InvalidDocument(`${at}/text`, 'length')
+      text += [...node.text].length
+      if (text > richSpec.maxText) throw new InvalidDocument(`${at}/text`, 'length')
+    } else if (node.text !== undefined) {
+      throw new InvalidDocument(`${at}/text`, 'unknown_field')
+    }
+
+    const marks = node.marks ?? []
+    if (node.marks && !rule.inline) throw new InvalidDocument(`${at}/marks`, 'unknown_field')
+    const seen = new Set<string>()
+    for (const [index, mark] of marks.entries()) {
+      const current = `${at}/marks/${index}`
+      if (!Object.hasOwn(richMarks, mark.type) || seen.has(mark.type) || mark.type === 'code' && marks.length > 1) {
+        throw new InvalidDocument(`${current}/type`, 'option')
+      }
+      seen.add(mark.type)
+      const attrs = richMarks[mark.type]
+      validate(mark.attrs ?? {}, {
+        type: 'object', properties: attrs, required: Object.keys(attrs), additionalProperties: false,
+      }, `${current}/attrs`)
+    }
+
+    const children = node.content ?? []
+    if (children.length < (rule.minChildren ?? 0) || rule.first && children[0]?.type !== rule.first
+      || node.content && !rule.children) throw new InvalidDocument(`${at}/content`, 'invalid_nesting')
+    for (const [index, child] of children.entries()) {
+      const current = `${at}/content/${index}`
+      if (!rule.children?.includes(child.type) || rule.plain && child.marks?.length) {
+        throw new InvalidDocument(current, 'invalid_nesting')
+      }
+      visit(child, current, depth + 1)
+    }
+  }
+
+  visit(root, path, 1)
 }
 
 export function fieldRule(node: Element, binding: 'props' | 'styles', key: string): Rule {

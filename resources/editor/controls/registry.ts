@@ -1,4 +1,4 @@
-import type { Component } from 'vue'
+import { defineAsyncComponent, type Component } from 'vue'
 import type { ControlType } from './types'
 import ScalarField from './ScalarField.vue'
 import DimensionField from './DimensionField.vue'
@@ -14,6 +14,6 @@ export const registry: Record<ControlType, Component> = {
   url: ScalarField,
   media: ScalarField,
   dimension: DimensionField,
-  'rich-text': CollectionField,
+  'rich-text': defineAsyncComponent(() => import('./RichTextField.vue')),
   repeater: CollectionField,
 }

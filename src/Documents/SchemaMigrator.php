@@ -12,10 +12,10 @@ final class SchemaMigrator
     /** @var array<int, SchemaMigration> */
     private array $steps = [];
 
-    /** @param iterable<SchemaMigration> $migrations */
-    public function __construct(iterable $migrations = [])
+    /** @param iterable<SchemaMigration>|null $migrations */
+    public function __construct(?iterable $migrations = null)
     {
-        foreach ($migrations as $step) {
+        foreach ($migrations ?? [new UpgradeRichText] as $step) {
             $version = $step->fromVersion();
             if ($version < 1 || isset($this->steps[$version])) {
                 throw new InvalidArgumentException('Each positive source version must have one migration.');

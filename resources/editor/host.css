@@ -101,3 +101,32 @@ button.primary:hover:not(:disabled), button[aria-pressed="true"].viewport:hover 
 .collection-items { padding-left: 20px; margin: 0; }
 .collection-items li { margin-bottom: 8px; }
 .field-actions { display: flex; gap: 4px; margin-top: 4px; }
+
+.rich-field { min-width: 0; border: 1px solid #c8d6ca; border-radius: 6px; background: #fff; }
+.rich-toolbar, .rich-link { display: flex; flex-wrap: wrap; gap: 4px; padding: 5px; border-bottom: 1px solid #dfe8df; }
+.rich-toolbar button, .rich-toolbar select, .rich-link button { min-height: 28px; padding: 2px 6px; font-size: 12px; }
+.rich-toolbar button[aria-pressed="true"] { background: #d7e9dc; color: #184733; }
+.rich-toolbar [data-format="bold"] { font-weight: 700; }
+.rich-toolbar [data-format="italic"] { font-style: italic; }
+.rich-toolbar [data-format="underline"] { text-decoration: underline; }
+.rich-toolbar [data-format="strike"] { text-decoration: line-through; }
+.rich-link input { flex: 1 1 100%; }
+.rich-field .tiptap { min-height: 7rem; max-height: 20rem; overflow: auto; overflow-wrap: anywhere; padding: 8px; }
+.rich-field .tiptap:focus-visible { outline: 2px solid #37775e; outline-offset: -2px; }
+.rich-field :is(h1,h2,h3,h4,h5,h6) { font-weight: 650; }
+.rich-field :is(ul,ol), .rich-text :is(ul,ol) { padding-inline-start: 1.5em; }
+.rich-field ul { list-style: disc; }
+.rich-field ol { list-style: decimal; }
+.rich-field blockquote { margin-inline: 0; padding-inline-start: .7em; border-inline-start: 2px solid #86aa95; }
+.rich-field pre { margin-block: .5em; white-space: pre-wrap; background: #eff4f0; padding: 5px; }
+.rich-field a { text-decoration: underline; }
+.rich-field .tiptap { position: relative; white-space: pre-wrap; white-space: break-spaces; font-variant-ligatures: none; }
+.rich-field .ProseMirror-separator { display: inline; width: 0; height: 0; }
+.rich-field .ProseMirror-gapcursor { display: none; position: absolute; width: 20px; border-top: 1px solid currentColor; pointer-events: none; }
+.rich-field .ProseMirror-focused .ProseMirror-gapcursor { display: block; }
+.rich-field .ProseMirror-hideselection *::selection { background: transparent; }
+.rich-field .ProseMirror-hideselection * { caret-color: transparent; }
+.rich-field [data-text-align="left"] { text-align: left; }
+.rich-field [data-text-align="center"] { text-align: center; }
+.rich-field [data-text-align="right"] { text-align: right; }
+.rich-field [data-text-align="justify"] { text-align: justify; }

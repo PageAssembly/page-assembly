@@ -93,16 +93,13 @@ final readonly class DocumentRepository
             throw new LogicException('Revision checksum mismatch.');
         }
 
-        if ($revision->schema_version === DocumentSchema::VERSION) {
-            $document = $this->schema->decode($revision->snapshot);
-        } else {
-            $tree = $this->schema->parse($revision->snapshot);
-            if (! $tree instanceof stdClass || ($tree->schema_version ?? null) !== $revision->schema_version) {
-                throw new LogicException('Revision snapshot does not match its schema version.');
-            }
-
-            $document = $this->schema->normalize($this->migrator->upgrade($tree));
+        $tree = $this->schema->parse($revision->snapshot);
+        if (! $tree instanceof stdClass || ($tree->schema_version ?? null) !== $revision->schema_version) {
+            throw new LogicException('Revision snapshot does not match its schema version.');
         }
+        $document = $revision->schema_version === DocumentSchema::VERSION
+            ? $this->schema->decode($revision->snapshot)
+            : $this->schema->normalize($this->migrator->upgrade($tree));
 
         if ($document->documentId !== $revision->document_id) {
             throw new LogicException('Revision snapshot does not match its document.');

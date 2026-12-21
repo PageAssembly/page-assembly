@@ -198,7 +198,7 @@ function select(id: string | null) {
   context.value = undefined
 }
 
-function changeControl(binding: Tab['binding'], key: string, value: Json | undefined, state: StyleState) {
+function changeControl(binding: Tab['binding'], key: string, value: Json | undefined, state: StyleState, coalesce = true) {
   const id = selected.value?.id
   if (!id) return false
   const size = viewport.value
@@ -223,7 +223,7 @@ function changeControl(binding: Tab['binding'], key: string, value: Json | undef
     delete declarations[key]
     if (!Object.keys(declarations).length) delete states[state]
     if (!Object.keys(states).length) delete node.styles[size]
-  }, value === undefined ? undefined : `${id}:${coordinate}:${key}`)
+  }, value === undefined || !coalesce ? undefined : `${id}:${coordinate}:${key}`)
   return editor.error === ''
 }
 
@@ -325,7 +325,13 @@ function shortcut(key: string, control: boolean, alt: boolean, shift: boolean) {
 }
 
 function keydown(event: KeyboardEvent) {
-  if (event.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) {
+  if (event.isComposing) return
+  if (event.target instanceof HTMLElement && event.target.closest('[data-rich-text-input]')) {
+    if ((event.ctrlKey || event.metaKey) && ['s', 'z', 'y'].includes(event.key.toLowerCase())
+      && shortcut(event.key, true, false, event.shiftKey)) event.preventDefault()
+    return
+  }
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) {
     if (event.key.toLowerCase() === 's' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); requestSave() }
     return
   }
