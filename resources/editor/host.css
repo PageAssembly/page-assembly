@@ -79,3 +79,7 @@ button.primary:hover:not(:disabled), button[aria-pressed="true"].viewport:hover 
   [data-panel="canvas"] :is(.navigator, .inspector) { visibility: hidden; pointer-events: none; }
   .workspace { padding: 16px; }
 }
+.canvas-state { position: absolute; z-index: 1; inset: 20px; color: var(--muted); }
+.canvas-state strong { color: #202b26; }
+.canvas-state p { margin: 6px 0 12px; }
+.canvas-starting { visibility: hidden; }

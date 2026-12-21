@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { acceptsChildren, applyLocation, copyNode, eligibleLocation, keyboardLocation, knownType, locate, rows, widgetTypes, type Source, type WidgetType } from './commands'
-import type { Element } from '../document/document'
+import { limits, type Element } from '../document/document'
 import { createDraftApi, useDraft } from './persistence'
 import { useEditor } from './session'
 import { gesture, point, record, target } from './bridge'
@@ -10,15 +10,22 @@ import { useDrag } from './use-drag'
 
 const props = defineProps<{ api: string; canvas: string; csrf: string; documentId: string }>()
 const editor = useEditor()
-const draft = useDraft(createDraftApi(props.api, props.csrf, props.documentId), storeToRefs(editor).tree, editor.load)
-const { phase, dirty, pending, error, base } = draft
 const inlineDirty = ref(false)
+const inlineError = ref('')
+const flushing = ref(false)
+const draft = useDraft(createDraftApi(props.api, props.csrf, props.documentId), storeToRefs(editor).tree, editor.load, 1200,
+  computed(() => inlineDirty.value || flushing.value))
+const { phase, dirty, pending, error, base } = draft
+let inlineId: string | undefined
+let saveRequest: { id: string; timer: ReturnType<typeof setTimeout>; action: () => void } | undefined
 const frame = ref<HTMLIFrameElement | null>(null)
 const navigator = ref<HTMLElement | null>(null)
 const inspector = ref<HTMLElement | null>(null)
 const workspace = ref<HTMLElement | null>(null)
-const channel = crypto.randomUUID()
-const ready = ref(false)
+const channel = ref(crypto.randomUUID())
+const canvasState = ref<'loading' | 'ready' | 'error'>('loading')
+let canvasTimer: ReturnType<typeof setTimeout> | undefined
+let connected = false
 const viewport = ref<'desktop' | 'tablet' | 'mobile'>('desktop')
 const zoom = ref(75)
 const width = computed(() => ({ desktop: 960, tablet: 768, mobile: 390 })[viewport.value])
@@ -32,27 +39,86 @@ const selected = computed(() => editor.selected?.node)
 const selectionType = computed(() => selected.value ? knownType(selected.value) : undefined)
 const contentField = computed(() => selectionType.value === 'button' ? 'label'
   : selectionType.value === 'image' ? 'alt' : selectionType.value === 'heading' || selectionType.value === 'text' ? 'text' : undefined)
-const status = computed(() => ({ loading: 'Loading draft…', ready: dirty.value ? 'Unsaved changes' : 'Saved',
+const status = computed(() => ({ loading: 'Loading draft…', ready: inlineDirty.value || dirty.value ? 'Unsaved changes' : 'Saved',
   saving: 'Saving…', error: base.value ? 'Save failed' : 'Could not load draft', conflict: 'Draft conflict' })[phase.value])
 
 function send(message: Record<string, unknown>) {
-  frame.value?.contentWindow?.postMessage({ ...message, channel }, '*')
+  frame.value?.contentWindow?.postMessage({ ...message, channel: channel.value }, '*')
 }
 
 const drag = useDrag(editor, () => ({ frame: frame.value, navigator: navigator.value, inspector: inspector.value, workspace: workspace.value }), send)
 const { hint } = drag
 
 function snapshot() {
-  if (ready.value && editor.tree) send({ kind: 'snapshot', version: editor.version, selection: editor.selection, viewport: viewport.value,
+  if (connected && editor.tree) send({ kind: 'snapshot', version: editor.version, selection: editor.selection, viewport: viewport.value,
     json: JSON.stringify(editor.tree) })
 }
 
-watch(() => editor.version, () => { inlineDirty.value = false; drag.clear() })
-watch([() => editor.version, () => editor.selection, viewport, ready], snapshot, { flush: 'post' })
-watch(() => pending.value || inlineDirty.value, waiting => {
+function startCanvas() {
+  clearTimeout(canvasTimer)
+  connected = false
+  channel.value = crypto.randomUUID()
+  canvasState.value = 'loading'
+  canvasTimer = setTimeout(() => {
+    connected = false
+    drag.clear()
+    canvasState.value = 'error'
+  }, 5000)
+}
+
+watch(() => !!editor.tree, present => { if (present) startCanvas() })
+watch(() => editor.version, () => drag.clear())
+watch([() => editor.version, () => editor.selection, viewport], snapshot, { flush: 'post' })
+watch(() => pending.value || inlineDirty.value || flushing.value, waiting => {
   if (waiting) window.addEventListener('beforeunload', warn)
   else window.removeEventListener('beforeunload', warn)
 }, { flush: 'sync' })
+
+function requestSave(action: () => void = () => void draft.save()) {
+  if (saveRequest || !base.value) return
+  if (canvasState.value !== 'ready') {
+    action()
+    return
+  }
+  const id = crypto.randomUUID()
+  flushing.value = true
+  const timer = setTimeout(() => {
+    saveRequest = undefined
+    inlineError.value = 'The canvas did not confirm the text edit. The draft was not saved. Try Save again.'
+    flushing.value = false
+  }, 3000)
+  saveRequest = { id, timer, action }
+  send({ kind: 'flush-inline', request: id })
+}
+
+function commitInline(value: unknown): boolean {
+  if (!record(value) || typeof value.id !== 'string' || value.id !== inlineId
+    || typeof value.node !== 'string' || (value.field !== 'text' && value.field !== 'label')
+    || typeof value.base !== 'string' || value.base.length > 16384
+    || typeof value.sequence !== 'number' || !Number.isSafeInteger(value.sequence)) return false
+  const { id, node, field, base: original, sequence, text } = value
+  const widget = editor.tree && locate(editor.tree.elements, node)?.node
+  const type = widget && knownType(widget)
+  const expectedField = type === 'heading' || type === 'text' ? 'text' : type === 'button' ? 'label' : undefined
+  const current = widget?.props[field]
+  if (typeof text !== 'string' || text.length > limits.bytes) {
+    inlineError.value = 'The inline text exceeds the document size limit. Shorten it or press Escape to discard the edit.'
+  } else if (field !== expectedField || typeof current !== 'string') {
+    inlineError.value = 'The widget is unavailable. Undo the change or copy the inline text before discarding it.'
+  } else if (current !== original && current !== text) {
+    inlineError.value = 'This field changed during the inline edit. Your text is still in the canvas. Undo the other change or copy your text before pressing Escape.'
+  } else {
+    if (text !== current && !editor.transact(tree => { locate(tree.elements, node)!.node.props[field] = text })) {
+      inlineError.value = `${editor.error} The inline text is still open for correction.`
+      editor.error = ''
+      return false
+    }
+    inlineError.value = ''
+    send({ kind: 'inline-result', id, sequence, accepted: text })
+    return true
+  }
+  return false
+}
 
 function warn(event: BeforeUnloadEvent) {
   event.preventDefault()
@@ -61,18 +127,53 @@ function warn(event: BeforeUnloadEvent) {
 
 function receive(event: MessageEvent<unknown>) {
   const data = event.data
-  if (event.source !== frame.value?.contentWindow || event.origin !== 'null' || !record(data) || data.channel !== channel) return
-  if (data.kind === 'ready') {
-    ready.value = true
+  if (event.source !== frame.value?.contentWindow || event.origin !== 'null' || !record(data) || data.channel !== channel.value) return
+  if (data.kind === 'ready' && canvasState.value === 'loading') {
+    connected = true
     snapshot()
+    return
   }
-  if (data.version !== editor.version || !editor.tree) return
-  if (data.kind === 'inline-dirty') inlineDirty.value = data.dirty === true
+  if (data.kind === 'initialized' && connected && canvasState.value === 'loading') {
+    clearTimeout(canvasTimer)
+    canvasState.value = 'ready'
+    return
+  }
+  if (canvasState.value !== 'ready' || !editor.tree) return
+  if (data.kind === 'inline-state' && typeof data.id === 'string' && data.id.length <= 64) {
+    if (data.closed === true && data.id === inlineId) {
+      inlineId = undefined
+      inlineDirty.value = false
+      inlineError.value = ''
+    } else if (typeof data.dirty === 'boolean') {
+      inlineId = data.id
+      inlineDirty.value = data.dirty
+    }
+    return
+  }
+  if (data.kind === 'inline-commit') {
+    commitInline(data.edit)
+    return
+  }
+  if (data.kind === 'inline-flush' && saveRequest && data.request === saveRequest.id) {
+    const { timer, action } = saveRequest
+    clearTimeout(timer)
+    saveRequest = undefined
+    if (data.edit === null || commitInline(data.edit)) {
+      inlineError.value = ''
+      action()
+    } else if (!inlineError.value) {
+      inlineError.value = 'The canvas did not supply the pending text. Try Save again.'
+    }
+    flushing.value = false
+    return
+  }
+  if (data.kind === 'save') {
+    requestSave()
+    return
+  }
+  if (data.version !== editor.version) return
   if (data.kind === 'paint') drag.painted(editor.version)
   if (data.kind === 'select' && (data.node === null || typeof data.node === 'string')) select(data.node)
-  if (data.kind === 'edit' && typeof data.node === 'string' && typeof data.text === 'string' && (data.field === 'text' || data.field === 'label')) {
-    if (data.text.length <= 16384) changeProp(data.node, data.field, data.text)
-  }
   if (data.kind === 'target' && gesture(data) && Number.isSafeInteger(data.sequence) && typeof data.sequence === 'number' && target(data.target)) {
     drag.canvasTarget(data.id, data.version, data.sequence, data.target)
   }
@@ -170,7 +271,7 @@ function openContext(event: MouseEvent, node: Element) {
 }
 
 function openInline() {
-  if (editor.selection && contentField.value && contentField.value !== 'alt' && frame.value) {
+  if (editor.selection && contentField.value && contentField.value !== 'alt' && frame.value && canvasState.value === 'ready') {
     panel.value = 'canvas'
     frame.value.focus()
     send({ kind: 'edit', node: editor.selection, version: editor.version })
@@ -186,7 +287,7 @@ function shortcut(key: string, control: boolean, alt: boolean, shift: boolean) {
   }
   if (!control) return false
   switch (key.toLowerCase()) {
-    case 's': void draft.save(); return true
+    case 's': requestSave(); return true
     case 'z': if (shift) editor.redo(); else editor.undo(); return true
     case 'y': editor.redo(); return true
     case 'c': copy(); return !!selected.value
@@ -198,7 +299,7 @@ function shortcut(key: string, control: boolean, alt: boolean, shift: boolean) {
 
 function keydown(event: KeyboardEvent) {
   if (event.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) {
-    if (event.key.toLowerCase() === 's' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void draft.save() }
+    if (event.key.toLowerCase() === 's' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); requestSave() }
     return
   }
   if (shortcut(event.key, event.ctrlKey || event.metaKey, event.altKey, event.shiftKey)) event.preventDefault()
@@ -222,6 +323,8 @@ onUnmounted(() => {
   window.removeEventListener('message', receive)
   window.removeEventListener('keydown', keydown)
   window.removeEventListener('beforeunload', warn)
+  clearTimeout(canvasTimer)
+  clearTimeout(saveRequest?.timer)
   observer?.disconnect()
   drag.clear()
   draft.stop()
@@ -241,22 +344,23 @@ onUnmounted(() => {
       </div>
       <div class="editor-actions">
         <span class="save-status" role="status" :data-phase="phase">{{ status }}</span>
-        <button type="button" title="Ctrl or Command + Z" :disabled="!editor.undoSteps.length" @click="editor.undo()">Undo</button>
-        <button type="button" :disabled="!editor.redoSteps.length" @click="editor.redo()">Redo</button>
-        <button type="button" class="primary" :disabled="!base || phase === 'saving' || phase === 'conflict' || (!dirty && phase !== 'error')" @click="draft.save()">Save</button>
+        <button type="button" title="Ctrl or Command + Z" :disabled="!editor.undoSteps.length" @pointerdown="inlineDirty && $event.preventDefault()" @click="editor.undo()">Undo</button>
+        <button type="button" :disabled="!editor.redoSteps.length" @pointerdown="inlineDirty && $event.preventDefault()" @click="editor.redo()">Redo</button>
+        <button type="button" class="primary" :disabled="!base || flushing || phase === 'saving' || phase === 'conflict' || (!dirty && !inlineDirty && phase !== 'error')" @click="requestSave()">Save</button>
       </div>
     </header>
-    <div v-if="phase === 'error' || phase === 'conflict' || editor.error" class="notice" role="alert">
+    <div v-if="phase === 'error' || phase === 'conflict' || inlineError || editor.error" class="notice" role="alert">
       <template v-if="phase === 'conflict'">
         <div><strong>Another editor saved a newer draft.</strong> Choose which draft to keep.</div>
         <div class="notice-actions"><button type="button" @click="draft.useServer()">Use server draft</button>
-          <button type="button" class="primary" @click="draft.keepLocal()">Keep and save my draft</button></div>
+          <button type="button" class="primary" @click="requestSave(draft.keepLocal)">Keep and save my draft</button></div>
       </template>
       <template v-else-if="phase === 'error'">
         <div><strong>{{ status }}.</strong> {{ error }}</div>
-        <button type="button" @click="base ? draft.save() : draft.open()">{{ base ? 'Retry save' : 'Retry loading' }}</button>
+        <button type="button" @click="base ? requestSave() : draft.open()">{{ base ? 'Retry save' : 'Retry loading' }}</button>
       </template>
-      <template v-else>{{ editor.error }}</template>
+      <template v-else>{{ inlineError || editor.error }}</template>
+      <p v-if="inlineError && (phase === 'error' || phase === 'conflict')">{{ inlineError }}</p>
     </div>
     <nav class="panel-tabs" aria-label="Editor panels">
       <button v-for="tab in (['layers', 'canvas', 'inspector'] as const)" :key="tab" type="button" :aria-pressed="panel === tab" @click="panel = tab">{{ tab }}</button>
@@ -288,7 +392,13 @@ onUnmounted(() => {
     </aside>
     <main ref="workspace" class="workspace" aria-label="Canvas workspace">
       <div v-if="editor.tree" class="sheet" :style="{ width: `${width * zoom / 100}px`, height: `${height}px` }">
-        <iframe ref="frame" title="Page canvas" sandbox="allow-scripts" referrerpolicy="no-referrer" :src="`${canvas}#${channel}`"
+        <div v-if="canvasState === 'error'" class="canvas-state" role="alert">
+          <strong>The canvas did not load.</strong>
+          <p>Your document is still available in Layers and Inspector.</p>
+          <button type="button" @click="startCanvas()">Retry canvas</button>
+        </div>
+        <div v-if="canvasState === 'loading'" class="canvas-state" aria-busy="true">Loading canvas…</div>
+        <iframe v-if="canvasState !== 'error'" :key="channel" ref="frame" title="Page canvas" sandbox="allow-scripts" referrerpolicy="no-referrer" :class="{ 'canvas-starting': canvasState === 'loading' }" :src="`${canvas}#${channel}`"
           :style="{ width: `${width}px`, height: `${height * 100 / zoom}px`, transform: `scale(${zoom / 100})` }"></iframe>
       </div>
       <div v-else-if="phase === 'loading'" class="loading" aria-label="Loading draft" aria-busy="true"><span></span><span></span><span></span></div>
@@ -311,7 +421,7 @@ onUnmounted(() => {
             <textarea :value="String(selected.props[contentField] ?? '')" :maxlength="contentField === 'text' ? 8192 : 512"
               @input="changeProp(selected.id, contentField, ($event.target as HTMLTextAreaElement).value)"></textarea>
           </label>
-          <button v-if="contentField && contentField !== 'alt'" type="button" @click="openInline()">Edit on canvas</button>
+          <button v-if="contentField && contentField !== 'alt'" type="button" :disabled="canvasState !== 'ready'" @click="openInline()">Edit on canvas</button>
           <p v-if="!selectionType" class="side-note">This widget version can be moved or copied. Its content is preserved.</p>
           <div class="inspector-actions" role="group" aria-label="Move selected layer">
             <button type="button" :disabled="!canMove('up')" title="Alt + Up" @click="move('up')">Up</button>

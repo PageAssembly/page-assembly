@@ -36,7 +36,7 @@ export function createDraftApi(url: string, csrf: string, documentId: string): D
   }
 }
 
-export function useDraft(api: DraftApi, tree: Ref<Document | undefined>, load: (tree: Document) => void, delay = 1200) {
+export function useDraft(api: DraftApi, tree: Ref<Document | undefined>, load: (tree: Document) => void, delay = 1200, pauseAutosave?: Ref<boolean>) {
   const base = shallowRef<ServerDraft>()
   const conflict = shallowRef<ServerDraft>()
   const phase = ref<'loading' | 'ready' | 'saving' | 'error' | 'conflict'>('loading')
@@ -51,10 +51,10 @@ export function useDraft(api: DraftApi, tree: Ref<Document | undefined>, load: (
 
   function schedule() {
     clearTimeout(timer)
-    if (!stopped && dirty.value && phase.value === 'ready') timer = setTimeout(() => void save(), delay)
+    if (!stopped && !pauseAutosave?.value && dirty.value && phase.value === 'ready') timer = setTimeout(() => void save(), delay)
   }
 
-  const unwatch = watch(key, schedule, { flush: 'sync' })
+  const unwatch = watch([key, () => pauseAutosave?.value], schedule, { flush: 'sync' })
 
   function fail(failure: unknown) {
     error.value = failure instanceof Error ? failure.message : 'The draft could not be saved.'

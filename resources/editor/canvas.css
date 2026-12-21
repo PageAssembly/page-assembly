@@ -32,3 +32,4 @@ body { margin: 0; }
 [data-axis="x"][data-edge="before"]::before { left: -3px; }
 [data-axis="x"][data-edge="after"]::after { right: -3px; }
 .inline-editor { width: 100%; min-height: 36px; border: 1px solid #769987; border-radius: 4px; padding: 6px; font: inherit; color: inherit; background: #fff; }
+.inline-recovery { position: sticky; bottom: 0; z-index: 2; padding: 10px 24px; background: #fff2dd; color: #644018; }

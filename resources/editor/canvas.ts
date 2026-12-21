@@ -1,5 +1,5 @@
 import { createApp, h, nextTick, shallowRef, ref } from 'vue'
-import { decodeDocument, type Document } from '../document/document'
+import { decodeDocument, limits, type Document } from '../document/document'
 import CanvasNode from './CanvasNode.vue'
 import { acceptsChildren, locate, type Target } from './commands'
 import { gridTarget, scrollSpeed, zone, type Layout, type Point } from './drag'
@@ -15,7 +15,17 @@ const viewport = ref<'desktop' | 'tablet' | 'mobile'>('desktop')
 let version = -1
 let lastProbe: (Gesture & { sequence: number }) | undefined
 let active: (Gesture & { pointer: number; node: string; start: Point; moved: boolean }) | undefined
-let inline: { input: HTMLInputElement | HTMLTextAreaElement; node: string; field: string; version: number } | undefined
+type Inline = {
+  id: string; node: string; name: 'text' | 'label'; base: string; sequence: number;
+  input: HTMLTextAreaElement; field?: HTMLElement
+}
+let inline: Inline | undefined
+let projecting = false
+const recovery = document.createElement('section')
+recovery.className = 'inline-recovery'
+recovery.hidden = true
+recovery.textContent = 'The widget is unavailable. Undo the change to restore it, or copy your text before pressing Escape.'
+document.body.append(recovery)
 
 function send(message: Record<string, unknown>) {
   window.parent.postMessage({ ...message, channel }, hostOrigin)
@@ -44,9 +54,13 @@ window.addEventListener('message', async event => {
     && message.version >= version && typeof message.json === 'string'
     && (message.viewport === 'desktop' || message.viewport === 'tablet' || message.viewport === 'mobile')) {
     try {
-      if (message.version !== version) {
-        tree.value = decodeDocument(message.json)
-        if (inline) finishInline(false)
+      const first = version < 0
+      const changed = message.version !== version
+      const focused = document.activeElement === inline?.input
+      if (changed) {
+        const document = decodeDocument(message.json)
+        projecting = true
+        tree.value = document
         active = undefined
         lastProbe = undefined
         hint.value = undefined
@@ -56,6 +70,9 @@ window.addEventListener('message', async event => {
       viewport.value = message.viewport
       const applied = version
       await nextTick()
+      if (changed && inline) placeInline(inline, focused)
+      projecting = false
+      if (first) send({ kind: 'initialized' })
       requestAnimationFrame(() => requestAnimationFrame(() => send({ kind: 'paint', version: applied })))
     } catch { /* Invalid snapshots never replace the canvas. */ }
   }
@@ -71,46 +88,113 @@ window.addEventListener('message', async event => {
       hint.value = message.target
     }
   }
+  if (message.kind === 'flush-inline' && typeof message.request === 'string') {
+    send({ kind: 'inline-flush', request: message.request, edit: inlinePayload() })
+  }
+  if (message.kind === 'inline-result' && inline && message.id === inline.id && typeof message.accepted === 'string') {
+    if (message.sequence === inline.sequence) closeInline()
+    else {
+      inline.base = message.accepted
+      sendInlineState()
+    }
+  }
   if (message.kind === 'edit' && message.version === version && typeof message.node === 'string') {
-    const nodeId = message.node
-    const node = [...document.querySelectorAll<HTMLElement>('[data-node]')].find(item => item.dataset.node === nodeId)
-    const field = node?.firstElementChild?.nextElementSibling?.querySelector<HTMLElement>('[data-inline]')
-    if (field && field.closest('[data-node]') === node) startInline(field)
+    const field = inlineField(message.node)
+    if (field) startInline(field)
   }
 })
+
+function inlineField(nodeId: string): HTMLElement | undefined {
+  const node = document.querySelector<HTMLElement>(`[data-node="${CSS.escape(nodeId)}"]`)
+  return node?.querySelector<HTMLElement>(':scope > .node-content > [data-inline]') ?? undefined
+}
+
+function placeInline(edit: Inline, focus: boolean) {
+  const field = inlineField(edit.node)
+  const anchor = field?.dataset.inline === edit.name ? field : undefined
+  if (edit.field && edit.field !== anchor) edit.field.hidden = false
+  edit.field = anchor
+  recovery.hidden = !!anchor
+  if (anchor) {
+    anchor.hidden = true
+    if (edit.input.previousElementSibling !== anchor) anchor.after(edit.input)
+  } else if (edit.input.parentElement !== recovery) {
+    recovery.append(edit.input)
+  }
+  if (focus && document.activeElement !== edit.input) edit.input.focus({ preventScroll: true })
+}
+
+function inlineChanged(edit: Inline): boolean {
+  // Textareas normalize CR/CRLF for display. Keep the original value for the host comparison.
+  return edit.input.value !== edit.base.replace(/\r\n?/g, '\n')
+}
+
+function sendInlineState() {
+  if (inline) send({ kind: 'inline-state', id: inline.id, dirty: inlineChanged(inline) })
+}
+
+function inlinePayload() {
+  const edit = inline
+  if (!edit) return null
+  const text = edit.input.value
+  if (!inlineChanged(edit)) {
+    closeInline()
+    return null
+  }
+  return { id: edit.id, node: edit.node, field: edit.name, base: edit.base, sequence: edit.sequence,
+    text: text.length <= limits.bytes ? text : null }
+}
+
+function commitInline(save = false) {
+  if (save) {
+    // All save paths use the same parent-initiated flush, even when focus is here.
+    send({ kind: 'save' })
+    return
+  }
+  const edit = inlinePayload()
+  if (edit) send({ kind: 'inline-commit', edit })
+}
 
 function startInline(field: HTMLElement) {
   const node = field.closest<HTMLElement>('[data-node]')?.dataset.node
   const name = field.dataset.inline
-  if (!node || (name !== 'text' && name !== 'label') || inline) return
-  const input = field.tagName === 'P' ? document.createElement('textarea') : document.createElement('input')
-  input.value = field.textContent ?? ''
+  if (!node || (name !== 'text' && name !== 'label')) return
+  if (inline) {
+    inline.input.focus()
+    return
+  }
+  const input = document.createElement('textarea')
+  input.rows = field.tagName === 'P' ? 2 : 1
+  const base = field.textContent ?? ''
+  input.value = base
   input.ariaLabel = 'Edit widget text'
   input.className = 'inline-editor'
-  field.after(input)
-  field.hidden = true
-  inline = { input, node, field: name, version }
-  input.addEventListener('blur', () => finishInline(true, field), { once: true })
+  const edit: Inline = { id: crypto.randomUUID(), input, node, name, base, sequence: 0 }
+  inline = edit
+  placeInline(edit, true)
+  sendInlineState()
+  input.addEventListener('blur', () => { if (!projecting && inline === edit) commitInline() })
   input.addEventListener('keydown', event => {
-    if (!(event instanceof KeyboardEvent)) return
-    if (event.key === 'Escape' || event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    if (!(event instanceof KeyboardEvent) || event.isComposing) return
+    const save = event.key.toLowerCase() === 's' && (event.ctrlKey || event.metaKey)
+    if (save || event.key === 'Escape' || event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
-      finishInline(event.key === 'Enter', field)
+      if (event.key === 'Escape') closeInline()
+      else commitInline(save)
     }
   })
-  input.addEventListener('input', () => send({ kind: 'inline-dirty', dirty: input.value !== field.textContent, version }))
-  input.focus()
+  input.addEventListener('input', () => { edit.sequence++; sendInlineState() })
   input.select()
 }
 
-function finishInline(commit: boolean, field = inline?.input.previousElementSibling as HTMLElement | undefined) {
+function closeInline() {
   if (!inline) return
   const edit = inline
   inline = undefined
   edit.input.remove()
-  if (field) field.hidden = false
-  if (commit && edit.version === version) send({ kind: 'edit', node: edit.node, field: edit.field, text: edit.input.value, version })
-  send({ kind: 'inline-dirty', dirty: false, version })
+  if (edit.field) edit.field.hidden = false
+  recovery.hidden = true
+  send({ kind: 'inline-state', id: edit.id, closed: true })
 }
 
 document.addEventListener('dblclick', event => {
@@ -146,7 +230,12 @@ document.addEventListener('lostpointercapture', event => sendPointer(event, 'can
 document.addEventListener('keydown', event => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
   const control = event.ctrlKey || event.metaKey
-  if (control && ['c', 'v', 'z', 'y', 'd', 's'].includes(event.key.toLowerCase())
+  if (control && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    send({ kind: 'save' })
+    return
+  }
+  if (control && ['c', 'v', 'z', 'y', 'd'].includes(event.key.toLowerCase())
     || event.altKey && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
     || ['Escape', 'Delete'].includes(event.key)) {
     event.preventDefault()
