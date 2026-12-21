@@ -1,5 +1,6 @@
 import { createApp, h, nextTick, shallowRef, ref } from 'vue'
 import { decodeDocument, limits, type Document } from '../document/document'
+import { compileStyles } from '../document/styles'
 import CanvasNode from './CanvasNode.vue'
 import { acceptsChildren, locate, type Target } from './commands'
 import { gridTarget, scrollSpeed, zone, type Layout, type Point } from './drag'
@@ -12,7 +13,16 @@ const hostOrigin = location.origin
 const tree = shallowRef<Document>()
 const selection = ref<string | null>(null)
 const hint = shallowRef<Target>()
-const viewport = ref<'desktop' | 'tablet' | 'mobile'>('desktop')
+const mount = document.querySelector<HTMLElement>('#pageassembly-canvas')!
+const styleDefaults = JSON.parse(mount.dataset.styleDefaults ?? '{}') as Document['settings']
+const stylesheet = document.querySelector<HTMLStyleElement>('#pageassembly-styles')!
+function layoutOf(list?: HTMLElement | null): Layout {
+  if (!list?.hasAttribute('data-list')) return 'stack'
+  const css = getComputedStyle(list)
+  if (css.display === 'flex') return 'row'
+  const layout = css.getPropertyValue('--pa-layout').trim()
+  return layout === 'grid' ? 'grid' : 'stack'
+}
 let version = -1
 let lastProbe: (Gesture & { sequence: number }) | undefined
 let active: (Gesture & { pointer: number; node: string; start: Point; moved: boolean }) | undefined
@@ -36,7 +46,7 @@ function probe(position: Point): Target {
   const hit = document.elementFromPoint(position.x, position.y)
   const node = hit?.closest<HTMLElement>('[data-node]')
   const list = hit?.closest<HTMLElement>('[data-list]')
-  if (list?.dataset.layout === 'grid' && (!node || node.dataset.node === list.dataset.list)) {
+  if (list && layoutOf(list) === 'grid' && (!node || node.dataset.node === list.dataset.list)) {
     const items = [...list.children].flatMap(element => element instanceof HTMLElement && element.dataset.node
       ? [{ id: element.dataset.node, rect: element.getBoundingClientRect() }] : [])
     const grid = gridTarget(items, position)
@@ -44,8 +54,8 @@ function probe(position: Point): Target {
   }
   if (!node?.dataset.node || !tree.value) return { id: null, side: 'inside', axis: 'y' }
   const entry = locate(tree.value.elements, node.dataset.node)
-  const layout = node.parentElement?.dataset.layout as Layout | undefined
-  return zone(node.dataset.node, node.getBoundingClientRect(), position, layout ?? 'stack', !!entry && acceptsChildren(entry.node))
+  const layout = layoutOf(node.parentElement)
+  return zone(node.dataset.node, node.getBoundingClientRect(), position, layout, !!entry && acceptsChildren(entry.node))
 }
 
 window.addEventListener('message', async event => {
@@ -60,6 +70,7 @@ window.addEventListener('message', async event => {
       const focused = document.activeElement === inline?.input
       if (changed) {
         const document = decodeDocument(message.json)
+        stylesheet.textContent = compileStyles(document, styleDefaults)
         projecting = true
         tree.value = document
         active = undefined
@@ -68,7 +79,6 @@ window.addEventListener('message', async event => {
       }
       version = message.version
       selection.value = typeof message.selection === 'string' ? message.selection : null
-      viewport.value = message.viewport
       const applied = version
       await nextTick()
       if (changed && inline) placeInline(inline, focused)
@@ -203,6 +213,7 @@ document.addEventListener('dblclick', event => {
   if (field) startInline(field)
 })
 document.addEventListener('click', event => {
+  if ((event.target as HTMLElement).closest('a')) event.preventDefault()
   const node = (event.target as HTMLElement).closest<HTMLElement>('[data-node]')
   send({ kind: 'select', node: node?.dataset.node ?? null, version })
 })
@@ -245,9 +256,9 @@ document.addEventListener('keydown', event => {
 })
 
 createApp({
-  render: () => h('main', { class: 'canvas-page', 'data-root-hint': hint.value?.id === null ? 'true' : undefined },
+  render: () => h('main', { class: 'canvas-page', 'data-pa-document': tree.value?.document_id, 'data-root-hint': hint.value?.id === null ? 'true' : undefined },
     tree.value?.elements.length
-      ? tree.value.elements.map(node => h(CanvasNode, { key: node.id, node, selection: selection.value, hint: hint.value, viewport: viewport.value }))
+      ? tree.value.elements.map(node => h(CanvasNode, { key: node.id, node, selection: selection.value, hint: hint.value }))
       : [h('p', { class: 'canvas-empty' }, 'Add a widget to start your page')]),
 }).mount('#pageassembly-canvas')
 if (channel && window.parent !== window) send({ kind: 'ready' })

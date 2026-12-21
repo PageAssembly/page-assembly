@@ -5,14 +5,17 @@ declare(strict_types=1);
 namespace PageAssembly\PageAssembly\Http;
 
 use Illuminate\Http\Response;
+use PageAssembly\PageAssembly\Styles\StyleDefaults;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 final class EditorAssets
 {
     public function canvas(): Response
     {
-        return response()->view('pageassembly::canvas')->withHeaders([
-            'Content-Security-Policy' => "default-src 'none'; script-src 'self'; style-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+        $nonce = base64_encode(random_bytes(18));
+
+        return response()->view('pageassembly::canvas', ['nonce' => $nonce, 'styleDefaults' => StyleDefaults::configured()])->withHeaders([
+            'Content-Security-Policy' => "default-src 'none'; script-src 'self'; style-src 'self' 'nonce-{$nonce}'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
             'Cache-Control' => 'no-store',
             'Referrer-Policy' => 'no-referrer',
             'X-Content-Type-Options' => 'nosniff',

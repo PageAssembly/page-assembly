@@ -11,6 +11,8 @@
 <body>
     <div id="pageassembly-editor" data-document="{{ $document }}"
          data-api="{{ route('pageassembly.v1.documents.show', ['document' => $document], false) }}"
+         data-style-defaults="{{ json_encode($styleDefaults, JSON_THROW_ON_ERROR) }}"
+         data-controls="{{ json_encode($controls, JSON_THROW_ON_ERROR) }}"
          data-canvas="{{ route('pageassembly.editor.canvas', [], false) }}" data-csrf="{{ csrf_token() }}"></div>
 </body>
 </html>

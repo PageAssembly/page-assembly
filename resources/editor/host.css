@@ -83,3 +83,21 @@ button.primary:hover:not(:disabled), button[aria-pressed="true"].viewport:hover 
 .canvas-state strong { color: #202b26; }
 .canvas-state p { margin: 6px 0 12px; }
 .canvas-starting { visibility: hidden; }
+
+.control-tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+.control-tabs button { flex: 1; padding-inline: 5px; }
+.control-tabs [aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: #e9f1eb; }
+.control-section { border: 0; min-width: 0; padding: 0; margin: 0 0 14px; }
+.control-section legend { font-weight: 650; padding: 8px 0; }
+.control-field { display: grid; gap: 5px; padding: 7px 0; border-top: 1px solid var(--line); }
+.field-heading { display: flex; align-items: center; justify-content: space-between; gap: 5px; font-size: 13px; }
+.field-heading button, .field-actions button { padding: 3px 6px; font-size: 12px; }
+.control-field small { color: var(--muted); }
+.control-field small[role="alert"] { color: #962e2e; }
+.inspector .control-field input[type="checkbox"] { width: auto; justify-self: start; }
+.dimension-field, .color-field { display: grid; grid-template-columns: minmax(0, 1fr) 64px; gap: 5px; }
+.color-field { grid-template-columns: 38px minmax(0, 1fr); }
+.inspector .color-field input[type="color"] { padding: 2px; min-height: 31px; }
+.collection-items { padding-left: 20px; margin: 0; }
+.collection-items li { margin-bottom: 8px; }
+.field-actions { display: flex; gap: 4px; margin-top: 4px; }

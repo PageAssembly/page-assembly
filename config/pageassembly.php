@@ -6,6 +6,11 @@ return [
         'revisions' => 'pa_revisions',
     ],
     'tenancy' => false,
+    'styles' => [
+        'breakpoints' => null,
+        'colors' => [],
+        'fonts' => [],
+    ],
     'editor' => ['enabled' => false],
     'api' => [
         'enabled' => false,

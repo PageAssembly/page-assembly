@@ -1,44 +1,41 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { Declarations, Element } from '../document/document'
+import type { Element } from '../document/document'
 import { knownType, type Target } from './commands'
 
-const props = defineProps<{
-  node: Element; selection: string | null; hint?: Target; viewport: 'desktop' | 'tablet' | 'mobile'
-}>()
+const props = defineProps<{ node: Element; selection: string | null; hint?: Target }>()
 const kind = computed(() => knownType(props.node))
-const layout = computed(() => kind.value === 'container' && ['row', 'grid'].includes(String(props.node.props.layout)) ? String(props.node.props.layout) : 'stack')
+const layout = computed(() => kind.value === 'container' ? String(props.node.props.layout) : 'stack')
 const label = computed(() => kind.value === 'button' ? props.node.props.label : props.node.props.text)
 const heading = computed(() => `h${props.node.props.level}`)
-const declarations = computed<Declarations>(() => ({
-  ...props.node.styles.desktop?.default,
-  ...props.node.styles[props.viewport]?.default,
-}))
+const marks = { plain: 'span', strong: 'strong', emphasis: 'em', underline: 'u' }
+const segments = computed(() => props.node.props.rich_text as { text: string; mark: keyof typeof marks }[] | undefined)
+const details = computed(() => props.node.props.details as { text: string }[] | undefined)
 </script>
 
 <template>
   <article
-    class="canvas-node" :class="{ selected: selection === node.id }" :data-node="node.id" :data-layout="layout"
+    class="canvas-node" :class="{ selected: selection === node.id }" :data-node="node.id" :data-kind="kind" :data-layout="layout"
     :data-edge="hint?.id === node.id ? hint.side : undefined" :data-axis="hint?.id === node.id ? hint.axis : undefined"
     :aria-label="kind ?? node.type"
   >
     <button class="canvas-grip" type="button" data-grip :aria-label="`Select or drag ${kind ?? node.type}`"></button>
-    <div class="node-content" :style="{
-      padding: declarations.padding === undefined ? undefined : `${declarations.padding}px`,
-      color: declarations.color,
-      textAlign: declarations.align,
-    }">
+    <div class="node-content">
       <component :is="heading" v-if="kind === 'heading'" data-inline="text">{{ label }}</component>
-      <p v-else-if="kind === 'text'" data-inline="text">{{ label }}</p>
-      <span v-else-if="kind === 'button'" class="preview-button" data-inline="label">{{ label }}</span>
+      <template v-else-if="kind === 'text'">
+        <p v-if="node.props.formatted" class="rich-text"><component :is="marks[part.mark]" v-for="(part, index) in segments" :key="index">{{ part.text }}</component></p>
+        <p v-else data-inline="text">{{ label }}</p>
+        <ul v-if="details?.length"><li v-for="(item, index) in details" :key="index">{{ item.text }}</li></ul>
+      </template>
+      <component :is="node.props.url ? 'a' : 'span'" v-else-if="kind === 'button'" class="preview-button"
+        :href="node.props.url || undefined" data-inline="label" @auxclick.prevent>{{ label }}</component>
       <div v-else-if="kind === 'image'" class="image-placeholder" role="img" :aria-label="String(node.props.alt || 'Image placeholder')">
         {{ node.props.alt || 'Image placeholder' }}
       </div>
       <p v-else-if="kind !== 'container'" class="widget-placeholder">Unsupported widget · {{ node.type }} v{{ node.widget_version }}</p>
-      <div v-if="node.children.length || kind === 'container'" class="child-list" :data-layout="layout" :data-list="node.id"
-        :style="{ gap: declarations.gap === undefined ? undefined : `${declarations.gap}px` }">
+      <div v-if="node.children.length || kind === 'container'" class="child-list" :data-layout="layout" :data-list="node.id">
         <p v-if="!node.children.length" class="container-placeholder">Drop widgets here</p>
-        <CanvasNode v-for="child in node.children" :key="child.id" :node="child" :selection="selection" :hint="hint" :viewport="viewport" />
+        <CanvasNode v-for="child in node.children" :key="child.id" :node="child" :selection="selection" :hint="hint" />
       </div>
     </div>
   </article>

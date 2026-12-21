@@ -11,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 use JsonException;
+use PageAssembly\PageAssembly\Controls\Inspector;
 use PageAssembly\PageAssembly\Documents\Document;
 use PageAssembly\PageAssembly\Documents\DocumentMetadata;
 use PageAssembly\PageAssembly\Documents\DocumentRepository;
@@ -19,6 +20,7 @@ use PageAssembly\PageAssembly\Documents\DocumentScope;
 use PageAssembly\PageAssembly\Documents\InvalidDocument;
 use PageAssembly\PageAssembly\Documents\ScopeResolver;
 use PageAssembly\PageAssembly\Documents\StaleDocument;
+use PageAssembly\PageAssembly\Styles\StyleDefaults;
 use stdClass;
 
 final readonly class DocumentController
@@ -52,7 +54,11 @@ final readonly class DocumentController
         $model = $this->authorized($scope, $document, 'view');
         Gate::authorize('update', [$model, $scope]);
 
-        return response()->view('pageassembly::editor', ['document' => $model->id])->withHeaders([
+        return response()->view('pageassembly::editor', [
+            'document' => $model->id,
+            'controls' => (new Inspector)->definitions(),
+            'styleDefaults' => StyleDefaults::configured($this->schema),
+        ])->withHeaders([
             'Cache-Control' => 'private, no-store',
             'Content-Security-Policy' => "default-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'; form-action 'none'",
             'Referrer-Policy' => 'no-referrer',

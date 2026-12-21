@@ -1,8 +1,12 @@
 import schema from './v1.schema.json'
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
-export type Declarations = { align?: 'start' | 'center' | 'end'; gap?: number; padding?: number; color?: string; color_token?: string }
-export type Styles = Partial<Record<'desktop' | 'tablet' | 'mobile', Partial<Record<'default' | 'hover' | 'focus', Declarations>>>>
+export type Viewport = 'desktop' | 'tablet' | 'mobile'
+export type StyleState = 'default' | 'hover' | 'focus'
+export type Declarations = Record<string, Json>
+export type Styles = Partial<Record<Viewport, Partial<Record<StyleState, Declarations>>>>
+export type Breakpoints = { tablet: number; mobile: number }
+export type DesignTokens = { colors?: Record<string, string>; fonts?: Record<string, string> }
 export type Element = {
   id: string
   type: string
@@ -11,7 +15,7 @@ export type Element = {
   styles: Styles
   children: Element[]
 }
-export type Document = { schema_version: 1; document_id: string; settings: { title?: string }; elements: Element[] }
+export type Document = { schema_version: 1; document_id: string; settings: { title?: string; breakpoints?: Breakpoints; tokens?: DesignTokens }; elements: Element[] }
 export const limits = Object.freeze(schema['x-pageassembly'].limits)
 
 export class InvalidDocument extends Error {
@@ -23,11 +27,13 @@ export class InvalidDocument extends Error {
 type Rule = {
   $ref?: string
   const?: number
-  enum?: string[]
+  enum?: (string | number)[]
   type?: string
   required?: string[]
   properties?: Record<string, Rule>
-  additionalProperties?: boolean
+  additionalProperties?: boolean | Rule
+  propertyNames?: Rule
+  maxProperties?: number
   items?: Rule
   maxItems?: number
   minimum?: number
@@ -59,6 +65,7 @@ function validate(value: unknown, rule: Rule, path: string): void {
   if (rule.type === 'object' && !object(value)
     || rule.type === 'array' && !Array.isArray(value)
     || rule.type === 'integer' && (typeof value !== 'number' || !Number.isInteger(value))
+    || rule.type === 'boolean' && typeof value !== 'boolean'
     || rule.type === 'string' && typeof value !== 'string') fail('type')
 
   if (Array.isArray(value) && rule.items) {
@@ -66,17 +73,17 @@ function validate(value: unknown, rule: Rule, path: string): void {
     const itemRule = rule.items
     value.forEach((item, index) => validate(item, itemRule, `${path}/${index}`))
   }
-  if (object(value) && rule.properties) {
+  if (object(value)) {
+    if (rule.maxProperties !== undefined && Object.keys(value).length > rule.maxProperties) fail('length')
     for (const field of rule.required ?? []) {
       if (!Object.hasOwn(value, field)) throw new InvalidDocument(`${path}/${field}`, 'required')
     }
     for (const [field, property] of Object.entries(value)) {
       const at = `${path}/${field.replaceAll('~', '~0').replaceAll('/', '~1')}`
-      if (!Object.hasOwn(rule.properties, field)) {
-        if (rule.additionalProperties === false) throw new InvalidDocument(at, 'unknown_field')
-        continue
-      }
-      validate(property, rule.properties[field], at)
+      if (rule.propertyNames) validate(field, rule.propertyNames, at)
+      const child = rule.properties && Object.hasOwn(rule.properties, field) ? rule.properties[field] : rule.additionalProperties
+      if (child === false) throw new InvalidDocument(at, 'unknown_field')
+      if (child && child !== true) validate(property, child, at)
     }
   }
   if (typeof value === 'number' && rule.minimum !== undefined && rule.maximum !== undefined
@@ -141,6 +148,8 @@ export function decodeDocument(json: string): Document {
   parsed = normalizeNumbers(parsed)
   validate(parsed, schema, '')
   const draft = parsed as Document
+  const breakpoints = draft.settings.breakpoints
+  if (breakpoints && breakpoints.mobile >= breakpoints.tablet) throw new InvalidDocument('/settings/breakpoints/mobile', 'range')
   const ids = new Set<string>()
 
   function normalize(nodes: Element[], path: string, depth: number) {
@@ -164,4 +173,19 @@ export function decodeDocument(json: string): Document {
   normalize(draft.elements, '/elements', 1)
   checkBytes(JSON.stringify(draft))
   return draft
+}
+
+export function fieldRule(node: Element, binding: 'props' | 'styles', key: string): Rule {
+  const parent = binding === 'styles'
+    ? definitions.declarations
+    : widgets[node.type]?.[node.widget_version]?.props
+  return resolveRule(parent?.properties?.[key])
+}
+
+export function resolveRule(rule?: Rule): Rule {
+  return rule?.$ref ? definitions[rule.$ref.slice(8)] : rule ?? {}
+}
+
+export function propDefault(node: Element, key: string): Json | undefined {
+  return widgets[node.type]?.[node.widget_version]?.defaults[key]
 }

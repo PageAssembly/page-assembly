@@ -49,10 +49,29 @@ Use the document API or repository for document lifecycle writes. The repository
 
 Enable both `pageassembly.api.enabled` and `pageassembly.editor.enabled` in the host configuration. Run the Community migrations and create a document through the API or repository. Generate the editor URL with `route('pageassembly.v1.documents.edit', ['document' => $document->id])`. The host supplies the authenticated web session, scope resolver when using tenancy, and any custom document policy. Opening the editor requires both the `view` and `update` abilities. Use HTTPS on deployed hosts and the Laravel web session and CSRF middleware for the editor.
 
-The Composer distribution contains the compiled browser modules and styles under `resources/editor-dist`. Laravel serves them from fixed package asset routes. A production host requires PHP and the package assets included in Composer, with no npm install, Node process, or Vite server. The canvas route serves a static shell, while draft reads and writes go through the authenticated v1 API.
+The Composer distribution contains the compiled browser modules and styles under `resources/editor-dist`. Laravel serves them from fixed package asset routes. A production host requires PHP and the package assets included in Composer, with no npm install, Node process, or Vite server. The canvas route serves a shell with validated installation style defaults and a nonce for compiled CSS. Draft reads and writes go through the authenticated v1 API.
 
 The editor groups nearby changes to the same field into one undo step and keeps 50 undo steps per tab. Use the Layers or Inspector controls for keyboard movement. Alt + Up/Down reorders siblings, and Alt + Right/Left indents or outdents. Use Ctrl or Command + C, V, D, Z, Shift + Z and S for internal widget copy, paste, duplicate, undo, redo and save. Use Delete to remove a selected widget. Double-click canvas text or use **Edit on canvas** to edit it. Enter or blur submits the edit. Save and Ctrl or Command + S also submit the active text before saving. Invalid text remains available for correction, and Escape discards the inline edit. If another command changes the same field or removes the widget, you can copy the pending text or undo the competing command.
 
 Autosave waits 1.2 seconds after the last edit and skips a write if the canonical document still matches the acknowledged draft. The editor sends one conditional write at a time and uses the latest server ETag. If a response is lost, **Retry save** first compares the current server draft with the submitted snapshot. A conflicting draft leaves the local edits on screen until the author chooses the server draft or explicitly saves the local draft against the observed server version. The browser warns about navigation while changes are pending. Recovery is available in the active tab. If the canvas fails to initialize, **Retry canvas** rebuilds the preview from the current document and preserves undo history.
 
-The Image widget displays an accessible placeholder for its asset reference. The editor preserves opaque widget data and displays a placeholder for unsupported versions. Public rendering, asset management and the general style inspector have their own milestones.
+The Image widget displays an accessible placeholder for its asset reference. The editor preserves opaque widget data and displays a placeholder for unsupported versions. Public rendering and asset management have separate milestones.
+
+
+## Declarative controls and styles
+
+The authenticated editor serializes the PHP inspector definitions for each built-in widget version. Content fields bind to canonical props. The Style and Advanced tabs edit typed declarations for the selected viewport and state. Reset removes the declaration to reveal the inherited value. Content reset restores the widget default or clears its optional prop. Rich text stores text and allowlisted marks as segments. Image media fields store optional asset UUIDs.
+
+The `pageassembly.styles` configuration accepts `breakpoints` (an optional pair of integer maximum widths), `colors` (token names to six-digit hex colors) and `fonts` (token names to font families). Defaults are 768 px for tablet and 390 px for mobile. Token names use lowercase ASCII, digits, underscores and hyphens and begin with a letter. Font names accept ASCII letters, numbers, spaces and hyphens. For example, an installation can configure:
+
+```php
+'styles' => [
+    'breakpoints' => ['tablet' => 820, 'mobile' => 420],
+    'colors' => ['accent' => '#184f4b'],
+    'fonts' => ['editorial' => 'Georgia'],
+],
+```
+
+A canonical draft can set its own breakpoint pair under `settings.breakpoints` and supply local token definitions under `settings.tokens.colors` and `settings.tokens.fonts`. Document tokens override installation tokens with the same name. The declaration keys `color_token`, `background_token` and `font_token` refer to names. At a given viewport and state a resolved token takes priority over its local literal. An unresolved token leaves the local literal or the cascade in effect.
+
+Desktop supplies base declarations, tablet applies at or below its maximum width and mobile applies at or below its smaller maximum. Normal rules apply first, followed by hover and focus-within. Within each state the narrower matching rule wins. `StyleCompiler::compile($document, StyleDefaults::configured())` produces the corresponding PHP stylesheet. Selectors use a root `data-pa-document`, node wrappers with `data-node`, and the direct `.node-content` and child-list elements. The canvas applies the same contract without network requests during editing.

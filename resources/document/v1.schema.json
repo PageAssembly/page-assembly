@@ -15,6 +15,12 @@
         "title": {
           "type": "string",
           "maxLength": 255
+        },
+        "breakpoints": {
+          "$ref": "#/$defs/breakpoints"
+        },
+        "tokens": {
+          "$ref": "#/$defs/tokens"
         }
       },
       "required": [],
@@ -87,7 +93,9 @@
         "align": {
           "enum": [
             "start",
+            "left",
             "center",
+            "right",
             "end"
           ]
         },
@@ -102,14 +110,158 @@
           "maximum": 256
         },
         "color": {
-          "type": "string",
-          "maxLength": 7,
-          "pattern": "^#[0-9a-fA-F]{6}$"
+          "$ref": "#/$defs/color"
         },
         "color_token": {
-          "type": "string",
-          "maxLength": 64,
-          "pattern": "^[a-z][a-z0-9_-]*$"
+          "$ref": "#/$defs/tokenName"
+        },
+        "font_family": {
+          "$ref": "#/$defs/font"
+        },
+        "font_token": {
+          "$ref": "#/$defs/tokenName"
+        },
+        "font_size": {
+          "$ref": "#/$defs/length"
+        },
+        "font_weight": {
+          "enum": [
+            300,
+            400,
+            500,
+            600,
+            700,
+            800
+          ]
+        },
+        "line_height": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 30
+        },
+        "letter_spacing": {
+          "type": "integer",
+          "minimum": -5,
+          "maximum": 20
+        },
+        "text_transform": {
+          "enum": [
+            "none",
+            "uppercase",
+            "lowercase",
+            "capitalize"
+          ]
+        },
+        "background_color": {
+          "$ref": "#/$defs/color"
+        },
+        "background_token": {
+          "$ref": "#/$defs/tokenName"
+        },
+        "margin": {
+          "$ref": "#/$defs/marginLength"
+        },
+        "width": {
+          "$ref": "#/$defs/dimension"
+        },
+        "max_width": {
+          "$ref": "#/$defs/dimension"
+        },
+        "min_height": {
+          "$ref": "#/$defs/dimension"
+        },
+        "border_style": {
+          "enum": [
+            "none",
+            "solid",
+            "dashed",
+            "dotted"
+          ]
+        },
+        "border_width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24
+        },
+        "border_color": {
+          "$ref": "#/$defs/color"
+        },
+        "border_radius": {
+          "$ref": "#/$defs/length"
+        },
+        "shadow": {
+          "enum": [
+            "none",
+            "small",
+            "medium",
+            "large"
+          ]
+        },
+        "layout": {
+          "enum": [
+            "stack",
+            "row",
+            "grid"
+          ]
+        },
+        "grid_columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "wrap": {
+          "enum": [
+            "nowrap",
+            "wrap"
+          ]
+        },
+        "justify": {
+          "enum": [
+            "start",
+            "center",
+            "end",
+            "space-between",
+            "space-around",
+            "space-evenly"
+          ]
+        },
+        "items": {
+          "enum": [
+            "stretch",
+            "start",
+            "center",
+            "end"
+          ]
+        },
+        "visibility": {
+          "enum": [
+            "visible",
+            "hidden"
+          ]
+        },
+        "padding_top": {
+          "$ref": "#/$defs/dimension"
+        },
+        "margin_top": {
+          "$ref": "#/$defs/marginLength"
+        },
+        "padding_right": {
+          "$ref": "#/$defs/dimension"
+        },
+        "margin_right": {
+          "$ref": "#/$defs/marginLength"
+        },
+        "padding_bottom": {
+          "$ref": "#/$defs/dimension"
+        },
+        "margin_bottom": {
+          "$ref": "#/$defs/marginLength"
+        },
+        "padding_left": {
+          "$ref": "#/$defs/dimension"
+        },
+        "margin_left": {
+          "$ref": "#/$defs/marginLength"
         }
       },
       "required": [],
@@ -168,6 +320,175 @@
         }
       },
       "required": [],
+      "additionalProperties": false
+    },
+    "tokenName": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_-]*$"
+    },
+    "color": {
+      "type": "string",
+      "maxLength": 7,
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "font": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-zA-Z][a-zA-Z0-9 -]*$"
+    },
+    "dimension": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "unit": {
+          "enum": [
+            "px",
+            "%",
+            "rem",
+            "em",
+            "vw",
+            "vh"
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "additionalProperties": false
+    },
+    "length": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "unit": {
+          "enum": [
+            "px",
+            "rem",
+            "em"
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "additionalProperties": false
+    },
+    "marginLength": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": -2000,
+          "maximum": 2000
+        },
+        "unit": {
+          "enum": [
+            "px",
+            "%",
+            "rem",
+            "em",
+            "vw",
+            "vh"
+          ]
+        }
+      },
+      "required": [
+        "value",
+        "unit"
+      ],
+      "additionalProperties": false
+    },
+    "breakpoints": {
+      "type": "object",
+      "properties": {
+        "tablet": {
+          "type": "integer",
+          "minimum": 241,
+          "maximum": 2400
+        },
+        "mobile": {
+          "type": "integer",
+          "minimum": 240,
+          "maximum": 2399
+        }
+      },
+      "required": [
+        "tablet",
+        "mobile"
+      ],
+      "additionalProperties": false
+    },
+    "tokens": {
+      "type": "object",
+      "properties": {
+        "colors": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/tokenName"
+          },
+          "maxProperties": 48,
+          "additionalProperties": {
+            "$ref": "#/$defs/color"
+          }
+        },
+        "fonts": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/tokenName"
+          },
+          "maxProperties": 48,
+          "additionalProperties": {
+            "$ref": "#/$defs/font"
+          }
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "richSegment": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "mark": {
+          "enum": [
+            "plain",
+            "strong",
+            "emphasis",
+            "underline"
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "mark"
+      ],
+      "additionalProperties": false
+    },
+    "detail": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "text"
+      ],
       "additionalProperties": false
     }
   },
@@ -235,6 +556,23 @@
               "text": {
                 "type": "string",
                 "maxLength": 8192
+              },
+              "formatted": {
+                "type": "boolean"
+              },
+              "rich_text": {
+                "type": "array",
+                "maxItems": 24,
+                "items": {
+                  "$ref": "#/$defs/richSegment"
+                }
+              },
+              "details": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "$ref": "#/$defs/detail"
+                }
               }
             },
             "required": [],
@@ -276,6 +614,11 @@
               "label": {
                 "type": "string",
                 "maxLength": 512
+              },
+              "url": {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^(?:https?://[A-Za-z0-9][A-Za-z0-9.:-]*(?:[/?#][!-\\x5b\\x5d-\\x7e]*)?|/(?!/)[!-\\x5b\\x5d-\\x7e]*|#[!-\\x5b\\x5d-\\x7e]*)$"
               }
             },
             "required": [],

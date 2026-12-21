@@ -60,11 +60,26 @@ final class DocumentSchema
         }
 
         $this->validate($draft, $this->schema, '');
+        $this->checkBreakpoints($draft->settings);
         $ids = [];
         $this->normalizeNodes($draft->elements, '/elements', 1, $ids);
         $this->encode($draft);
 
         return new CanonicalDocument($draft->document_id, $draft->settings, $draft->elements);
+    }
+
+    public function validateStyleSettings(stdClass $settings): void
+    {
+        $this->validate($settings, $this->schema['properties']['settings'], '/settings');
+        $this->checkBreakpoints($settings);
+    }
+
+    private function checkBreakpoints(stdClass $settings): void
+    {
+        $breakpoints = $settings->breakpoints ?? null;
+        if ($breakpoints !== null && $breakpoints->mobile >= $breakpoints->tablet) {
+            throw new InvalidDocument('/settings/breakpoints/mobile', 'range');
+        }
     }
 
     public function encode(mixed $draft): string
@@ -190,6 +205,8 @@ final class DocumentSchema
             ($rule['type'] ?? null) === 'object' && ! $value instanceof stdClass => 'type',
             ($rule['type'] ?? null) === 'array' && ! is_array($value) => 'type',
             ($rule['type'] ?? null) === 'integer' && ! is_int($value) => 'type',
+            ($rule['type'] ?? null) === 'boolean' && ! is_bool($value) => 'type',
+            $value instanceof stdClass && isset($rule['maxProperties']) && count(get_object_vars($value)) > $rule['maxProperties'] => 'length',
             ($rule['type'] ?? null) === 'string' && ! is_string($value) => 'type',
             is_array($value) && isset($rule['maxItems']) && count($value) > $rule['maxItems'] => 'node_limit',
             is_int($value) && isset($rule['minimum']) && ($value < $rule['minimum'] || $value > $rule['maximum']) => 'range',
@@ -202,22 +219,24 @@ final class DocumentSchema
             throw new InvalidDocument($path === '' ? '/' : $path, $reason);
         }
 
-        if ($value instanceof stdClass && isset($rule['properties'])) {
-            foreach ($rule['required'] as $field) {
+        if ($value instanceof stdClass) {
+            foreach ($rule['required'] ?? [] as $field) {
                 if (! property_exists($value, $field)) {
                     throw new InvalidDocument("{$path}/{$field}", 'required');
                 }
             }
             foreach (get_object_vars($value) as $field => $property) {
                 $pointer = $path.'/'.str_replace(['~', '/'], ['~0', '~1'], (string) $field);
-                if (! isset($rule['properties'][$field])) {
-                    if (($rule['additionalProperties'] ?? true) === false) {
-                        throw new InvalidDocument($pointer, 'unknown_field');
-                    }
-
-                    continue;
+                if (isset($rule['propertyNames'])) {
+                    $this->validate((string) $field, $rule['propertyNames'], $pointer);
                 }
-                $this->validate($property, $rule['properties'][$field], $pointer);
+                $child = $rule['properties'][$field] ?? $rule['additionalProperties'] ?? true;
+                if ($child === false) {
+                    throw new InvalidDocument($pointer, 'unknown_field');
+                }
+                if (is_array($child)) {
+                    $this->validate($property, $child, $pointer);
+                }
             }
         } elseif (is_array($value) && isset($rule['items'])) {
             foreach ($value as $index => $item) {

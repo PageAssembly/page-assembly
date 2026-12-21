@@ -2,15 +2,18 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { acceptsChildren, applyLocation, copyNode, eligibleLocation, keyboardLocation, knownType, locate, rows, widgetTypes, type Source, type WidgetType } from './commands'
-import { limits, type Element } from '../document/document'
+import { limits, type Document, type Element, type Json, type StyleState, type Viewport } from '../document/document'
 import { createDraftApi, useDraft } from './persistence'
 import { useEditor } from './session'
 import { gesture, point, record, target } from './bridge'
 import { useDrag } from './use-drag'
 import DragPreview from './DragPreview.vue'
 import { randomUuid } from '../document/uuid'
+import { breakpoints } from '../document/styles'
+import InspectorFields from './controls/InspectorFields.vue'
+import type { Metadata, Tab } from './controls/types'
 
-const props = defineProps<{ api: string; canvas: string; csrf: string; documentId: string }>()
+const props = defineProps<{ api: string; canvas: string; csrf: string; documentId: string; controls: Metadata; styleDefaults: Document['settings'] }>()
 const editor = useEditor()
 const inlineDirty = ref(false)
 const inlineError = ref('')
@@ -28,9 +31,12 @@ const channel = ref(randomUuid())
 const canvasState = ref<'loading' | 'ready' | 'error'>('loading')
 let canvasTimer: ReturnType<typeof setTimeout> | undefined
 let connected = false
-const viewport = ref<'desktop' | 'tablet' | 'mobile'>('desktop')
+const viewport = ref<Viewport>('desktop')
 const zoom = ref(75)
-const width = computed(() => ({ desktop: 960, tablet: 768, mobile: 390 })[viewport.value])
+const width = computed(() => {
+  const limits = breakpoints(editor.tree?.settings, props.styleDefaults)
+  return viewport.value === 'desktop' ? Math.max(960, limits.tablet + 1) : limits[viewport.value]
+})
 const height = ref(640)
 const panel = ref<'layers' | 'canvas' | 'inspector'>('canvas')
 const context = ref<{ x: number; y: number }>()
@@ -38,9 +44,10 @@ const menu = ref<HTMLElement>()
 let menuReturn: HTMLElement | null = null
 const layers = computed(() => editor.tree ? rows(editor.tree.elements) : [])
 const selected = computed(() => editor.selected?.node)
-const selectionType = computed(() => selected.value ? knownType(selected.value) : undefined)
-const contentField = computed(() => selectionType.value === 'button' ? 'label'
-  : selectionType.value === 'image' ? 'alt' : selectionType.value === 'heading' || selectionType.value === 'text' ? 'text' : undefined)
+const tabs = computed(() => {
+  const node = selected.value
+  return node && Object.hasOwn(props.controls, node.type) ? props.controls[node.type][node.widget_version] ?? [] : []
+})
 const status = computed(() => ({ loading: 'Loading draft…', ready: inlineDirty.value || dirty.value ? 'Unsaved changes' : 'Saved',
   saving: 'Saving…', error: base.value ? 'Save failed' : 'Could not load draft', conflict: 'Draft conflict' })[phase.value])
 
@@ -191,15 +198,33 @@ function select(id: string | null) {
   context.value = undefined
 }
 
-function changeProp(id: string, field: string, value: string | number) {
+function changeControl(binding: Tab['binding'], key: string, value: Json | undefined, state: StyleState) {
+  const id = selected.value?.id
+  if (!id) return false
+  const size = viewport.value
+  const coordinate = binding === 'props' ? 'props' : `${size}:${state}`
   editor.transact(tree => {
-    const node = locate(tree.elements, id)?.node
-    const type = node && knownType(node)
-    if (!node || !type) return
-    const allowed = { container: ['layout'], heading: ['text', 'level'], text: ['text'], image: ['alt'], button: ['label'] }
-    if (!allowed[type].includes(field)) return
-    node.props[field] = value
-  }, `${id}:${field}`)
+    const node = locate(tree.elements, id)!.node
+    if (binding === 'props') {
+      if (value === undefined) delete node.props[key]
+      else node.props[key] = value
+      return
+    }
+
+    if (value !== undefined) {
+      const states = (node.styles[size] ??= {})
+      const declarations = (states[state] ??= {})
+      declarations[key] = value
+      return
+    }
+    const states = node.styles[size]
+    const declarations = states?.[state]
+    if (!states || !declarations) return
+    delete declarations[key]
+    if (!Object.keys(declarations).length) delete states[state]
+    if (!Object.keys(states).length) delete node.styles[size]
+  }, value === undefined ? undefined : `${id}:${coordinate}:${key}`)
+  return editor.error === ''
 }
 
 function add(type: WidgetType) {
@@ -273,7 +298,7 @@ function openContext(event: MouseEvent, node: Element) {
 }
 
 function openInline() {
-  if (editor.selection && contentField.value && contentField.value !== 'alt' && frame.value && canvasState.value === 'ready') {
+  if (editor.selection && frame.value && canvasState.value === 'ready') {
     panel.value = 'canvas'
     frame.value.focus()
     send({ kind: 'edit', node: editor.selection, version: editor.version })
@@ -413,18 +438,9 @@ onUnmounted(() => {
       <section class="widget-settings">
         <h2>{{ selected ? (knownType(selected) ?? selected.type) : 'Widget' }}</h2>
         <template v-if="selected">
-          <label v-if="selectionType === 'container'">Layout <select :value="selected.props.layout" @change="changeProp(selected.id, 'layout', ($event.target as HTMLSelectElement).value)">
-            <option value="stack">Vertical</option><option value="row">Horizontal</option><option value="grid">Grid</option>
-          </select></label>
-          <label v-if="selectionType === 'heading'">Heading level <select :value="selected.props.level" @change="changeProp(selected.id, 'level', Number(($event.target as HTMLSelectElement).value))">
-            <option v-for="level in 6" :key="level" :value="level">H{{ level }}</option>
-          </select></label>
-          <label v-if="contentField">{{ contentField === 'alt' ? 'Alternative text' : 'Text' }}
-            <textarea :value="String(selected.props[contentField] ?? '')" :maxlength="contentField === 'text' ? 8192 : 512"
-              @input="changeProp(selected.id, contentField, ($event.target as HTMLTextAreaElement).value)"></textarea>
-          </label>
-          <button v-if="contentField && contentField !== 'alt'" type="button" :disabled="canvasState !== 'ready'" @click="openInline()">Edit on canvas</button>
-          <p v-if="!selectionType" class="side-note">This widget version can be moved or copied. Its content is preserved.</p>
+          <InspectorFields v-if="tabs.length && editor.tree" :node="selected" :tabs="tabs" :viewport="viewport"
+            :settings="editor.tree.settings" :style-defaults="styleDefaults" :canvas-ready="canvasState === 'ready'" :change="changeControl" @inline="openInline" />
+          <p v-else class="side-note">This widget version can be moved or copied. Its content is preserved.</p>
           <div class="inspector-actions" role="group" aria-label="Move selected layer">
             <button type="button" :disabled="!canMove('up')" title="Alt + Up" @click="move('up')">Up</button>
             <button type="button" :disabled="!canMove('down')" title="Alt + Down" @click="move('down')">Down</button>
