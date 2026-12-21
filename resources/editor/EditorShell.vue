@@ -7,6 +7,8 @@ import { createDraftApi, useDraft } from './persistence'
 import { useEditor } from './session'
 import { gesture, point, record, target } from './bridge'
 import { useDrag } from './use-drag'
+import DragPreview from './DragPreview.vue'
+import { randomUuid } from '../document/uuid'
 
 const props = defineProps<{ api: string; canvas: string; csrf: string; documentId: string }>()
 const editor = useEditor()
@@ -22,7 +24,7 @@ const frame = ref<HTMLIFrameElement | null>(null)
 const navigator = ref<HTMLElement | null>(null)
 const inspector = ref<HTMLElement | null>(null)
 const workspace = ref<HTMLElement | null>(null)
-const channel = ref(crypto.randomUUID())
+const channel = ref(randomUuid())
 const canvasState = ref<'loading' | 'ready' | 'error'>('loading')
 let canvasTimer: ReturnType<typeof setTimeout> | undefined
 let connected = false
@@ -57,7 +59,7 @@ function snapshot() {
 function startCanvas() {
   clearTimeout(canvasTimer)
   connected = false
-  channel.value = crypto.randomUUID()
+  channel.value = randomUuid()
   canvasState.value = 'loading'
   canvasTimer = setTimeout(() => {
     connected = false
@@ -80,7 +82,7 @@ function requestSave(action: () => void = () => void draft.save()) {
     action()
     return
   }
-  const id = crypto.randomUUID()
+  const id = randomUuid()
   flushing.value = true
   const timer = setTimeout(() => {
     saveRequest = undefined
@@ -437,6 +439,7 @@ onUnmounted(() => {
         <p v-else class="side-note">Select a widget on the canvas or in Layers.</p>
       </section>
     </aside>
+    <DragPreview :state="drag.preview" />
     <div v-if="context" ref="menu" class="context" role="group" aria-label="Layer actions" :style="{ left: `${context.x || 16}px`, top: `${context.y || 100}px` }">
       <button type="button" @click="duplicate()">Duplicate</button><button type="button" @click="copy()">Copy</button>
       <button type="button" :disabled="!editor.clipboard" @click="paste()">Paste</button><button type="button" class="danger" @click="remove()">Delete</button>

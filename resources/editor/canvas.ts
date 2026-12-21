@@ -5,6 +5,7 @@ import { acceptsChildren, locate, type Target } from './commands'
 import { gridTarget, scrollSpeed, zone, type Layout, type Point } from './drag'
 import { gesture, point, record, target, type Gesture } from './bridge'
 import './canvas.css'
+import { randomUuid } from '../document/uuid'
 
 const channel = location.hash.slice(1)
 const hostOrigin = location.origin
@@ -169,7 +170,7 @@ function startInline(field: HTMLElement) {
   input.value = base
   input.ariaLabel = 'Edit widget text'
   input.className = 'inline-editor'
-  const edit: Inline = { id: crypto.randomUUID(), input, node, name, base, sequence: 0 }
+  const edit: Inline = { id: randomUuid(), input, node, name, base, sequence: 0 }
   inline = edit
   placeInline(edit, true)
   sendInlineState()
@@ -210,7 +211,7 @@ document.addEventListener('pointerdown', event => {
   const node = grip?.closest<HTMLElement>('[data-node]')?.dataset.node
   if (!node || !event.isPrimary || event.button !== 0 || active) return
   grip!.setPointerCapture(event.pointerId)
-  active = { id: crypto.randomUUID(), node, pointer: event.pointerId, version, start: { x: event.clientX, y: event.clientY }, moved: false }
+  active = { id: randomUuid(), node, pointer: event.pointerId, version, start: { x: event.clientX, y: event.clientY }, moved: false }
 })
 function sendPointer(event: PointerEvent, action: 'move' | 'end' | 'cancel') {
   if (!active || event.pointerId !== active.pointer) return

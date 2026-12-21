@@ -1,15 +1,18 @@
 import { shallowRef } from 'vue'
-import { acceptsChildren, applyLocation, dropLocation, locate, normalize, type Source, type Target } from './commands'
+import { acceptsChildren, applyLocation, dropLocation, knownType, locate, newWidget, normalize, type Source, type Target } from './commands'
 import type { useEditor } from './session'
 import { contains, scrollSpeed, zone, type Point } from './drag'
 import { mark, type FrameAction, type Gesture } from './bridge'
+import { randomUuid } from '../document/uuid'
 
 type Drag = Gesture & { source: Source; point: Point; ending?: number }
+export type DragPreview = { type: string; label: string; point: Point }
 type Surface = 'canvas' | 'navigator'
 type Nodes = { frame: HTMLIFrameElement | null; navigator: HTMLElement | null; inspector: HTMLElement | null; workspace: HTMLElement | null }
 
 export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes, send: (msg: Record<string, unknown>) => void) {
   const hint = shallowRef<{ target: Target; surface: Surface }>()
+  const preview = shallowRef<DragPreview>()
   let active: Drag | undefined
   let animation = 0
   let sequence = 0
@@ -28,11 +31,19 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     assessment = undefined
     probe = undefined
     hint.value = undefined
+    preview.value = undefined
     send({ kind: 'hint', id, version: editor.version, sequence, target: null })
   }
 
   function begin(id: string, version: number, source: Source, point: Point) {
-    if (active || !editor.tree || version !== editor.version || source.kind === 'move' && !locate(editor.tree.elements, source.id)) return
+    if (active || !editor.tree || version !== editor.version) return
+    const node = source.kind === 'insert' ? newWidget(source.type) : locate(editor.tree.elements, source.id)?.node
+    if (!node) return
+
+    const type = knownType(node) ?? node.type
+    const content = type === 'button' ? node.props.label : type === 'image' ? node.props.alt : node.props.text
+    const label = typeof content === 'string' && content.trim() ? content.trim() : type
+    preview.value = { type, label, point }
     active = { id, version, source, point }
     assessment = undefined
     tick()
@@ -50,7 +61,7 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     if (pointer?.id !== event.pointerId) return
     const point = { x: event.clientX, y: event.clientY }
     if (!active && Math.hypot(point.x - pointer.start.x, point.y - pointer.start.y) >= 5) {
-      begin(crypto.randomUUID(), pointer.version, pointer.source, point)
+      begin(randomUuid(), pointer.version, pointer.source, point)
       suppressClick = !!active
     }
     if (active) active.point = point
@@ -80,6 +91,7 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     if (!active) return
     active.point = point
     active.ending = performance.now()
+    preview.value = undefined
     cancelAnimationFrame(animation)
     animation = 0
     probe = undefined
@@ -133,6 +145,7 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     if (!active || active.version !== editor.version) return clear()
     const started = performance.now()
     const { point, ending } = active
+    if (preview.value && preview.value.point !== point) preview.value = { ...preview.value, point }
     const { frame, navigator, inspector, workspace } = nodes()
     const nav = navigator?.getBoundingClientRect()
     const canvas = frame?.getBoundingClientRect()
@@ -184,5 +197,5 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     return allowed
   }
 
-  return { hint, down, move, end, frameAction, canvasTarget, painted, allowClick, clear }
+  return { hint, preview, down, move, end, frameAction, canvasTarget, painted, allowClick, clear }
 }

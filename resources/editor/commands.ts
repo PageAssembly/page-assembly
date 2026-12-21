@@ -1,4 +1,5 @@
 import { decodeDocument, limits, type Document, type Element, type Json } from '../document/document'
+import { randomUuid } from '../document/uuid'
 
 export const widgetTypes = ['container', 'heading', 'text', 'image', 'button'] as const
 export type WidgetType = typeof widgetTypes[number]
@@ -32,12 +33,12 @@ export function locate(nodes: Element[], id: string, parent: string | null = nul
 export function newWidget(type: WidgetType): Element {
   const text = { heading: { text: 'Heading', level: 2 }, text: { text: 'Write something here.' }, button: { label: 'Button' } }
   const props: Record<string, Json> = type in text ? { ...text[type as keyof typeof text] } : {}
-  return { id: crypto.randomUUID(), type, widget_version: 1, props, styles: {}, children: [] }
+  return { id: randomUuid(), type, widget_version: 1, props, styles: {}, children: [] }
 }
 
 export function copyNode(node: Element): Element {
   const copy = structuredClone(node)
-  for (const row of rows([copy])) row.node.id = crypto.randomUUID()
+  for (const row of rows([copy])) row.node.id = randomUuid()
   return copy
 }
 
