@@ -6,6 +6,7 @@ return [
         'revisions' => 'pa_revisions',
     ],
     'tenancy' => false,
+    'editor' => ['enabled' => false],
     'api' => [
         'enabled' => false,
         'prefix' => 'page-assembly/api/v1',

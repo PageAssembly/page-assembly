@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>PageAssembly Editor</title>
+    <link rel="stylesheet" href="{{ route('pageassembly.editor.asset', ['asset' => 'host.css'], false) }}">
+    <script type="module" src="{{ route('pageassembly.editor.asset', ['asset' => 'host.js'], false) }}"></script>
+</head>
+<body>
+    <div id="pageassembly-editor" data-document="{{ $document }}"
+         data-api="{{ route('pageassembly.v1.documents.show', ['document' => $document], false) }}"
+         data-canvas="{{ route('pageassembly.editor.canvas', [], false) }}" data-csrf="{{ csrf_token() }}"></div>
+</body>
+</html>

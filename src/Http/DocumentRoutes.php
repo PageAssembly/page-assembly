@@ -17,6 +17,10 @@ final class DocumentRoutes
             ->where(['document' => $uuid, 'revision' => $uuid])
             ->controller(DocumentController::class)
             ->group(function (): void {
+                if (config()->boolean('pageassembly.editor.enabled')) {
+                    Route::get('documents/{document}/edit', 'edit')->name('documents.edit');
+                }
+
                 Route::get('documents', 'index')->name('documents.index');
                 Route::post('documents', 'create')->name('documents.create');
                 Route::get('documents/{document}', 'show')->name('documents.show');
@@ -28,5 +32,13 @@ final class DocumentRoutes
                 Route::get('documents/{document}/revisions/{revision}', 'revision')->name('revisions.show');
                 Route::post('documents/{document}/revisions/{revision}/restore', 'restore')->name('revisions.restore');
             });
+
+        if (config()->boolean('pageassembly.editor.enabled')) {
+            Route::prefix(config()->string('pageassembly.api.prefix').'/editor')->name('pageassembly.editor.')
+                ->group(function (): void {
+                    Route::get('canvas', [EditorAssets::class, 'canvas'])->name('canvas');
+                    Route::get('assets/{asset}', [EditorAssets::class, 'asset'])->name('asset');
+                });
+        }
     }
 }

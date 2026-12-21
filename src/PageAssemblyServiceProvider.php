@@ -48,6 +48,10 @@ final class PageAssemblyServiceProvider extends ServiceProvider
             return Limit::perMinute(config()->integer('pageassembly.api.requests_per_minute'))->by($key);
         });
 
+        if (config()->boolean('pageassembly.editor.enabled')) {
+            $this->loadViewsFrom(__DIR__.'/../resources/views', 'pageassembly');
+        }
+
         if (! $this->app->routesAreCached()) {
             DocumentRoutes::register();
         }

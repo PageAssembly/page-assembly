@@ -46,6 +46,20 @@ final readonly class DocumentController
         return $this->document($scope, $model);
     }
 
+    public function edit(Request $request, string $document): Response
+    {
+        $scope = $this->scope($request);
+        $model = $this->authorized($scope, $document, 'view');
+        Gate::authorize('update', [$model, $scope]);
+
+        return response()->view('pageassembly::editor', ['document' => $model->id])->withHeaders([
+            'Cache-Control' => 'private, no-store',
+            'Content-Security-Policy' => "default-src 'self'; object-src 'none'; base-uri 'none'; frame-src 'self'; frame-ancestors 'self'; form-action 'none'",
+            'Referrer-Policy' => 'no-referrer',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     public function create(Request $request): JsonResponse
     {
         $scope = $this->scope($request);
