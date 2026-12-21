@@ -7,14 +7,18 @@ const emit = defineEmits<{ update: [value: Json | undefined] }>()
 
 function edit(event: Event) {
   const input = event.target as HTMLInputElement
-  if (props.control.type === 'number') emit('update', input.validity.badInput ? null : input.value === '' ? undefined : input.valueAsNumber)
-  else if (props.rule.pattern && !input.value) emit('update', undefined)
+  if (props.control.type === 'number') emit('update', input.validity.badInput || input.value === '' ? null : input.valueAsNumber)
+  else if (props.rule.pattern && !input.value) emit('update', null)
   else emit('update', input.value)
 }
 
 function choose(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  emit('update', props.options.find(option => String(option.value) === value)?.value)
+  if (value === '') emit('update', undefined)
+  else {
+    const option = props.options.find(option => String(option.value) === value)
+    if (option) emit('update', option.value)
+  }
 }
 </script>
 

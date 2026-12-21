@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { fieldRule, propDefault, type Document, type Element, type Json, type StyleState, type Viewport } from '../../document/document'
-import { inherited, states, tokens } from '../../document/styles'
+import { designTokens, inherited, states } from '../../document/styles'
 import { registry } from './registry'
 import type { Control, Tab } from './types'
 
@@ -12,10 +12,14 @@ const props = defineProps<{
 const emit = defineEmits<{ inline: [] }>()
 const active = ref('Content')
 const state = ref<StyleState>('default')
-const invalid = ref<string>()
-const revision = ref(0)
+const invalid = ref(new Set<string>())
+const revisions = ref(new Map<string, number>())
+const design = computed(() => designTokens(props.settings, props.styleDefaults))
 const tab = computed(() => props.tabs.find(tab => tab.label === active.value) ?? props.tabs[0])
-watch([active, state, () => props.viewport, () => props.node.id], () => { invalid.value = undefined })
+watch([active, state, () => props.viewport, () => props.node.id], () => {
+  invalid.value.clear()
+  revisions.value.clear()
+})
 
 function visible(control: Control) {
   return !control.when || Object.entries(control.when).every(([key, value]) => (props.node.props[key] ?? false) === value)
@@ -25,22 +29,25 @@ function field(control: Control) {
   const binding = tab.value.binding
   const rule = fieldRule(props.node, binding, control.key)
   const value = binding === 'props' ? props.node.props[control.key] : props.node.styles[props.viewport]?.[state.value]?.[control.key]
-  const fallback = binding === 'props' ? propDefault(props.node, control.key) : inherited(props.node, props.viewport, state.value, control.key)
-  const choices = control.tokens ? Object.keys(tokens(props.settings, control.tokens, props.styleDefaults)).sort()
+  const fallback = binding === 'props' ? propDefault(props.node, control.key) : inherited(props.node, props.viewport, state.value, control.key, design.value)
+  const choices = control.tokens ? Object.keys(design.value[control.tokens]).sort()
     : rule.enum ?? Object.keys(control.labels ?? {}).map(key => rule.type === 'integer' ? Number(key) : key)
   return { control, rule, value, fallback,
     options: choices.map(value => ({ value, label: control.labels?.[String(value)] ?? String(value) })),
-    invalid: invalid.value === control.key }
+    invalid: invalid.value.has(control.key) }
 }
 
 function update(control: Control, value: Json | undefined) {
-  if (value === undefined && invalid.value === control.key) revision.value++
-  invalid.value = props.change(tab.value.binding, control.key, value, state.value) ? undefined : control.key
+  if (value === undefined && invalid.value.has(control.key)) {
+    revisions.value.set(control.key, (revisions.value.get(control.key) ?? 0) + 1)
+  }
+  if (props.change(tab.value.binding, control.key, value, state.value)) invalid.value.delete(control.key)
+  else invalid.value.add(control.key)
 }
 
 function resettable(control: Control) {
   const { value, fallback } = field(control)
-  return value !== undefined && (tab.value.binding === 'styles' || value !== fallback) || invalid.value === control.key
+  return value !== undefined && (tab.value.binding === 'styles' || value !== fallback) || invalid.value.has(control.key)
 }
 </script>
 
@@ -64,8 +71,8 @@ function resettable(control: Control) {
             <span>{{ control.label }}</span>
             <button type="button" :aria-label="`Reset ${control.label}`" :disabled="!resettable(control)" @click="update(control, undefined)">Reset</button>
           </div>
-          <component :is="registry[control.type]" :key="`${node.id}:${viewport}:${state}:${revision}`" v-bind="field(control)" @update="update(control, $event)" />
-          <small v-if="invalid === control.key" role="alert">Enter a valid {{ control.label.toLowerCase() }}.</small>
+          <component :is="registry[control.type]" :key="`${node.id}:${viewport}:${state}:${revisions.get(control.key) ?? 0}`" v-bind="field(control)" @update="update(control, $event)" />
+          <small v-if="invalid.has(control.key)" role="alert">Enter a valid {{ control.label.toLowerCase() }}.</small>
           <small v-else-if="tab.binding === 'styles' && field(control).value === undefined">
             {{ field(control).fallback === undefined ? 'Default' : 'Inherited' }}
           </small>

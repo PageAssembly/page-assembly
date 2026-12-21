@@ -12,17 +12,34 @@ export function tokens(settings: Document['settings'], group: TokenGroup, defaul
   return { ...manifest.tokens[group], ...defaults?.tokens?.[group], ...settings.tokens?.[group] }
 }
 
-export function inherited(node: Element, viewport: Viewport, state: StyleState, key: string): Json | undefined {
-  const wider = viewports.slice(0, viewports.indexOf(viewport) + 1).reverse()
-  for (const size of wider) {
-    if (size === viewport) continue
-    const value = node.styles[size]?.[state]?.[key]
-    if (value !== undefined) return value
-  }
-  if (state !== 'default') {
-    for (const size of wider) {
-      const value = node.styles[size]?.default?.[key]
-      if (value !== undefined) return value
+type Declarations = Record<string, Json | undefined>
+const declarations = Object.entries(manifest.declarations)
+type Design = Record<TokenGroup, Record<string, string>>
+
+export function designTokens(settings: Document['settings'], defaults?: Document['settings']): Design {
+  return { colors: tokens(settings, 'colors', defaults), fonts: tokens(settings, 'fonts', defaults) }
+}
+
+function resolveDeclaration(values: Declarations, key: string, format: string, tokenKey: string | undefined, design: Design) {
+  const name = tokenKey === undefined ? undefined : values[tokenKey]
+  const group = design[format === 'font' ? 'fonts' : 'colors']
+  if (typeof name === 'string' && Object.hasOwn(group, name)) return { value: group[name], token: name }
+  return { value: values[key], token: undefined }
+}
+
+/** Resolves the selected state over normal, with only the edited key removed. */
+export function inherited(node: Element, viewport: Viewport, state: StyleState, key: string, design: Design): Json | undefined {
+  const declaration = declarations.find(([literal, rule]) => literal === key || rule[3] === key)
+  if (!declaration) return
+  const [literal, [, , format, tokenKey]] = declaration
+  const widths = viewports.slice(0, viewports.indexOf(viewport) + 1).reverse()
+  for (const candidate of state === 'default' ? [state] : [state, 'default'] as const) {
+    for (const width of widths) {
+      const slot = node.styles[width]?.[candidate]
+      if (!slot) continue
+      const values = width === viewport && candidate === state ? { ...slot, [key]: undefined } : slot
+      const resolved = resolveDeclaration(values, literal, format, tokenKey, design)
+      if (resolved.value !== undefined) return key === literal ? resolved.value : resolved.token
     }
   }
 }
@@ -50,7 +67,7 @@ function cssValue(format: string, value: Json): string {
 /** Receives the normalized document from decodeDocument. */
 export function compileStyles(tree: Document, defaults?: Document['settings']): string {
   const scope = `[data-pa-document="${tree.document_id}"]`
-  const design = { colors: tokens(tree.settings, 'colors', defaults), fonts: tokens(tree.settings, 'fonts', defaults) }
+  const design = designTokens(tree.settings, defaults)
   const limits = breakpoints(tree.settings, defaults)
 
   function rules(nodes: Element[], viewport: Viewport, state: StyleState): string {
@@ -60,13 +77,8 @@ export function compileStyles(tree: Document, defaults?: Document['settings']): 
       if (values) {
         const selector = `${scope} [data-node="${node.id}"]${manifest.pseudo[state]}`
         const groups: Record<Target, string> = { node: '', content: '', children: '', heading: '' }
-        for (const [key, [target, property, format, tokenKey]] of Object.entries(manifest.declarations)) {
-          let value = values[key]
-          if (tokenKey) {
-            const name = values[tokenKey]
-            const group = design[format === 'font' ? 'fonts' : 'colors']
-            if (typeof name === 'string' && Object.hasOwn(group, name)) value = group[name]
-          }
+        for (const [key, [target, property, format, tokenKey]] of declarations) {
+          const { value } = resolveDeclaration(values, key, format, tokenKey, design)
           if (value === undefined) continue
           groups[target as Target] += `${property}:${cssValue(format, value)};`
           if (key === 'font_size' || key === 'font_weight') groups.heading += `${property}:inherit;`

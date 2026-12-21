@@ -12,8 +12,8 @@ const range = computed(() => resolveRule(props.rule.properties?.value))
 
 function changeAmount(event: Event) {
   const input = event.target as HTMLInputElement
-  if (input.validity.badInput) emit('update', null)
-  else emit('update', input.value === '' ? undefined : { value: input.valueAsNumber, unit: current.value?.unit ?? 'px' })
+  if (input.validity.badInput || input.value === '') emit('update', null)
+  else emit('update', { value: input.valueAsNumber, unit: current.value?.unit ?? 'px' })
 }
 </script>
 
@@ -22,7 +22,7 @@ function changeAmount(event: Event) {
     <input type="number" :aria-label="control.label" :aria-invalid="invalid"
       :value="value ? current?.value : ''" :placeholder="current?.value === undefined ? undefined : String(current.value)"
       :min="range.minimum" :max="range.maximum" @input="changeAmount">
-    <select :aria-label="`${control.label} unit`" :value="current?.unit ?? 'px'"
+    <select :aria-label="`${control.label} unit`" :disabled="invalid" :value="current?.unit ?? 'px'"
       @change="emit('update', { value: current?.value ?? 0, unit: ($event.target as HTMLSelectElement).value })">
       <option v-for="unit in units" :key="unit" :value="unit">{{ unit }}</option>
     </select>
