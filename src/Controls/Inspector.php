@@ -13,13 +13,13 @@ final class Inspector
         $alignment = new Control('align', 'Alignment', 'select', ['left' => 'Left', 'center' => 'Center', 'right' => 'Right', 'start' => 'Start', 'end' => 'End']);
         $typography = new Section('Typography', [
             $alignment,
-            new Control('color', 'Text color', 'color'),
-            new Control('color_token', 'Text color token', 'select', tokens: 'colors'),
             new Control('font_family', 'Font family', 'text'),
-            new Control('font_token', 'Font token', 'select', tokens: 'fonts'),
             new Control('font_size', 'Font size', 'dimension'),
             new Control('font_weight', 'Font weight', 'select'),
-            new Control('line_height', 'Line height (tenths)', 'number'),
+            new Control('line_height', 'Line height', 'number'),
+            new Control('font_token', 'Font token', 'select', tokens: 'fonts'),
+            new Control('color', 'Text color', 'color'),
+            new Control('color_token', 'Text color token', 'select', tokens: 'colors'),
             new Control('letter_spacing', 'Letter spacing (px)', 'number'),
             new Control('text_transform', 'Text case', 'select'),
         ]);

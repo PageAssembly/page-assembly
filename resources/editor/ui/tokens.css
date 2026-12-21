@@ -1,0 +1,62 @@
+:root {
+  color-scheme: light dark;
+
+  --pa-ui-font: system-ui, sans-serif;
+  --pa-ui-type-caption: 0.75rem;
+  --pa-ui-type-label: 0.8125rem;
+  --pa-ui-type-body: 0.875rem;
+  --pa-ui-type-heading: 1rem;
+  --pa-ui-leading-body: 1.45;
+  --pa-ui-leading-heading: 1.2;
+  --pa-ui-weight-emphasis: 650;
+
+  --pa-ui-space-1: 0.25rem;
+  --pa-ui-space-2: 0.5rem;
+  --pa-ui-space-3: 0.75rem;
+  --pa-ui-space-4: 1rem;
+  --pa-ui-space-6: 1.5rem;
+  --pa-ui-radius-small: 4px;
+  --pa-ui-radius-control: 6px;
+  --pa-ui-radius-popover: 8px;
+  --pa-ui-control-height: 34px;
+  --pa-ui-control-height-compact: 28px;
+  --pa-ui-icon-size: 16px;
+  --pa-ui-focus-width: 2px;
+  --pa-ui-focus-offset: 2px;
+  --pa-ui-feedback-duration: 120ms;
+
+  --pa-ui-text: light-dark(#202b26, #e6efe9);
+  --pa-ui-text-muted: light-dark(#4a6054, #aabdb2);
+  --pa-ui-surface: light-dark(#ffffff, #202b26);
+  --pa-ui-panel: light-dark(#f7faf8, #18231e);
+  --pa-ui-workspace: light-dark(#e7ece8, #101913);
+  --pa-ui-divider: light-dark(#d7e0da, #34473d);
+  --pa-ui-input-border: light-dark(#74897d, #738b7d);
+  --pa-ui-hover: light-dark(#edf4ef, #2c3d33);
+  --pa-ui-active: light-dark(#e0ebe3, #374e42);
+  --pa-ui-action: light-dark(#205849, #92d8b7);
+  --pa-ui-on-action: light-dark(#ffffff, #10271d);
+  --pa-ui-action-hover: light-dark(#174436, #a9e7c9);
+  --pa-ui-action-active: light-dark(#12392d, #72c6a1);
+  --pa-ui-selected: light-dark(#dcece5, #27473a);
+  --pa-ui-selected-text: light-dark(#174335, #c0eed8);
+  --pa-ui-focus: light-dark(#19745d, #91e4bf);
+  --pa-ui-disabled: light-dark(#6c7d72, #8b9c92);
+  --pa-ui-disabled-surface: light-dark(#eff3f0, #26352d);
+  --pa-ui-warning-surface: light-dark(#fff2dd, #362918);
+  --pa-ui-warning-text: light-dark(#644018, #f8d7a4);
+  --pa-ui-warning-border: light-dark(#9e7038, #ba8b55);
+  --pa-ui-danger-surface: light-dark(#fff0ee, #3e2525);
+  --pa-ui-danger-text: light-dark(#962e2e, #ffc0bb);
+  --pa-ui-danger-border: light-dark(#b84a45, #e68d86);
+  --pa-ui-scrollbar: light-dark(#9fb3a7, #617b6d);
+  --pa-ui-shadow-sheet: 0 7px 24px light-dark(#21372a20, #00000066);
+  --pa-ui-shadow-popover: 0 5px 19px light-dark(#21372a35, #00000080);
+}
+
+:root[data-pa-theme="light"] { color-scheme: only light; }
+:root[data-pa-theme="dark"] { color-scheme: dark; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --pa-ui-feedback-duration: 0ms; }
+}

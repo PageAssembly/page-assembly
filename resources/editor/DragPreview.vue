@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, type ShallowRef } from 'vue'
+import type { Target } from './commands'
 import type { DragPreview } from './use-drag'
 
-const props = defineProps<{ state: Readonly<ShallowRef<DragPreview | undefined>> }>()
+const props = defineProps<{ state: Readonly<ShallowRef<DragPreview | undefined>>; target?: Target }>()
 const preview = computed(() => props.state.value)
 const position = computed(() => {
   if (!preview.value) return
@@ -20,7 +21,7 @@ const position = computed(() => {
 <template>
   <div v-if="preview" class="drag-preview" :data-widget="preview.type" :style="position" aria-hidden="true">
     <strong>{{ preview.label }}</strong>
-    <span v-if="preview.type.toLowerCase() !== preview.label.toLowerCase()">{{ preview.type }}</span>
+    <span :data-valid="Boolean(target)">{{ target ? `Drop ${target.side}` : 'No drop target' }}</span>
   </div>
 </template>
 
@@ -35,10 +36,10 @@ const position = computed(() => {
   gap: 2px;
   max-width: min(220px, calc(50vw - 24px));
   padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--paper);
-  color: #202b26;
-  box-shadow: 0 4px 16px #21372a38;
+  border-radius: var(--pa-ui-radius-popover);
+  background: var(--pa-ui-surface);
+  color: var(--pa-ui-text);
+  box-shadow: var(--pa-ui-shadow-popover);
   line-height: 1.25;
 }
 .drag-preview > * {
@@ -47,8 +48,9 @@ const position = computed(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.drag-preview strong { font-weight: 650; }
-.drag-preview[data-widget="heading"] strong { font-size: 16px; }
-.drag-preview[data-widget="button"] strong { padding: 2px 6px; border-radius: 4px; background: var(--accent); color: var(--paper); }
-.drag-preview span { color: var(--muted); font-size: 12px; }
+.drag-preview strong { font-weight: var(--pa-ui-weight-emphasis); }
+.drag-preview[data-widget="heading"] strong { font-size: var(--pa-ui-type-heading); }
+.drag-preview[data-widget="button"] strong { padding: 2px 6px; border-radius: var(--pa-ui-radius-small); background: var(--pa-ui-action); color: var(--pa-ui-on-action); }
+.drag-preview span[data-valid="true"] { color: var(--pa-ui-selected-text); }
+.drag-preview span { color: var(--pa-ui-text-muted); font-size: var(--pa-ui-type-caption); }
 </style>

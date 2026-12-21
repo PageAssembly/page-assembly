@@ -1,0 +1,65 @@
+:where(.editor-shell) :is(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+}
+
+:where(.editor-shell) :is(button, select) { cursor: pointer; }
+
+:where(.editor-shell) :is(button, input, select, textarea, .tiptap):focus-visible {
+  outline: var(--pa-ui-focus-width) solid var(--pa-ui-focus);
+  outline-offset: var(--pa-ui-focus-offset);
+}
+
+:where(.editor-shell) button {
+  min-height: var(--pa-ui-control-height);
+  padding: 5px 10px;
+  border: 1px solid var(--pa-ui-divider);
+  border-radius: var(--pa-ui-radius-control);
+  background: var(--pa-ui-surface);
+  transition: background-color var(--pa-ui-feedback-duration) ease-out;
+}
+
+:where(.editor-shell) button:hover:enabled { background: var(--pa-ui-hover); }
+:where(.editor-shell) button:active:enabled { background: var(--pa-ui-active); }
+
+:where(.editor-shell) .pa-button-primary {
+  border-color: var(--pa-ui-action);
+  background: var(--pa-ui-action);
+  color: var(--pa-ui-on-action);
+}
+
+:where(.editor-shell) .pa-button-primary:hover:enabled { background: var(--pa-ui-action-hover); }
+:where(.editor-shell) .pa-button-primary:active:enabled { background: var(--pa-ui-action-active); }
+:where(.editor-shell) .pa-button-danger { color: var(--pa-ui-danger-text); }
+
+:where(.editor-shell) :is(.inspector, .zoom-label) :is(input, select, textarea) {
+  width: 100%;
+  padding: 6px var(--pa-ui-space-2);
+  border: 1px solid var(--pa-ui-input-border);
+  border-radius: var(--pa-ui-radius-control);
+  background: var(--pa-ui-surface);
+  color: var(--pa-ui-text);
+}
+
+:where(.editor-shell) :is(input, textarea)::placeholder {
+  color: var(--pa-ui-text-muted);
+  opacity: 1;
+}
+
+:where(.editor-shell) :is(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--pa-ui-danger-border);
+  background: var(--pa-ui-danger-surface);
+}
+
+:where(.editor-shell) :is(button, input, select, textarea):disabled {
+  border-color: var(--pa-ui-divider);
+  background: var(--pa-ui-disabled-surface);
+  color: var(--pa-ui-disabled);
+  cursor: default;
+}
+
+:where(.editor-shell) .pa-icon {
+  flex: none;
+  width: var(--pa-ui-icon-size);
+  height: var(--pa-ui-icon-size);
+}

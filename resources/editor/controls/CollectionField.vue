@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { resolveRule, type Json } from '../../document/document'
+import EditorIcon from '../ui/EditorIcon.vue'
 import type { Field } from './types'
 
 const props = defineProps<Field>()
@@ -27,10 +28,10 @@ function move(index: number, offset: number) {
       <input :aria-label="`${control.label} ${index + 1}`" :value="item.text"
         :maxlength="itemRule.properties?.text.maxLength" @input="update(index, { text: ($event.target as HTMLInputElement).value })">
       <div class="field-actions">
-        <button type="button" :aria-label="`Move item ${index + 1} up`" :disabled="index === 0" @click="move(index, -1)">Up</button>
-        <button type="button" :aria-label="`Move item ${index + 1} down`" :disabled="index === items.length - 1" @click="move(index, 1)">Down</button>
-        <button type="button" :aria-label="`Remove item ${index + 1}`"
-          @click="emit('update', items.filter((_, at) => at !== index))">Remove</button>
+        <button type="button" class="pa-icon-button" title="Move up" :aria-label="`Move item ${index + 1} up`" :disabled="index === 0" @click="move(index, -1)"><EditorIcon name="up" /></button>
+        <button type="button" class="pa-icon-button" title="Move down" :aria-label="`Move item ${index + 1} down`" :disabled="index === items.length - 1" @click="move(index, 1)"><EditorIcon name="down" /></button>
+        <button type="button" class="pa-icon-button pa-button-danger" title="Remove item" :aria-label="`Remove item ${index + 1}`"
+          @click="emit('update', items.filter((_, at) => at !== index))"><EditorIcon name="close" /></button>
       </div>
     </li>
   </ol>

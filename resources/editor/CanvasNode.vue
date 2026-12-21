@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Element } from '../document/document'
+import EditorIcon from './ui/EditorIcon.vue'
 import RichTextPreview from './RichTextPreview'
 import { emptyRichText, type RichNode } from '../document/rich-text'
 import { knownType, type Target } from './commands'
@@ -20,6 +21,7 @@ const details = computed(() => props.node.props.details as { text: string }[] | 
     :data-edge="hint?.id === node.id ? hint.side : undefined" :data-axis="hint?.id === node.id ? hint.axis : undefined"
     :aria-label="kind ?? node.type"
   >
+    <span v-if="selection === node.id" class="canvas-selection-tag" aria-hidden="true"><EditorIcon :name="kind ?? 'container'" />{{ kind ?? node.type }}</span>
     <button class="canvas-grip" type="button" data-grip :aria-label="`Select or drag ${kind ?? node.type}`"></button>
     <div class="node-content">
       <component :is="heading" v-if="kind === 'heading'" data-inline="text">{{ label }}</component>

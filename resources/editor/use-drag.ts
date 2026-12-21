@@ -151,7 +151,7 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     const canvas = frame?.getBoundingClientRect()
     const inspectorRect = inspector?.getBoundingClientRect()
     const workspaceRect = workspace?.getBoundingClientRect()
-    if (navigator && nav && contains(nav, point)) {
+    if (navigator && nav && contains(nav, point) && getComputedStyle(navigator).visibility === 'visible') {
       probe = undefined
       if (ending === undefined) navigator.scrollBy(0, scrollSpeed(point.y, nav.top, nav.height))
       const hit = document.elementFromPoint(point.x, point.y)
@@ -162,7 +162,8 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
         ? zone(id, row.getBoundingClientRect(), point, 'stack', !!node && acceptsChildren(node.node))
         : hit?.closest('[data-layer-root]') ? { id: null, side: 'inside', axis: 'y' } as const : undefined
       resolve(candidate, 'navigator', started)
-    } else if (frame && canvas && contains(canvas, point) && workspaceRect && contains(workspaceRect, point)) {
+    } else if (frame && canvas && contains(canvas, point) && workspaceRect && contains(workspaceRect, point)
+      && getComputedStyle(frame).visibility === 'visible') {
       if (workspace && ending === undefined) {
         workspace.scrollBy(scrollSpeed(point.x, workspaceRect.left, workspaceRect.width), 0)
       }
@@ -176,7 +177,7 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
       if (ending !== undefined && started - ending > 300) return clear()
     } else {
       probe = undefined
-      if (inspector && inspectorRect && contains(inspectorRect, point) && ending === undefined) {
+      if (inspector && inspectorRect && contains(inspectorRect, point) && getComputedStyle(inspector).visibility === 'visible' && ending === undefined) {
         inspector.scrollBy(0, scrollSpeed(point.y, inspectorRect.top, inspectorRect.height))
       }
       resolve(undefined, 'navigator', started)

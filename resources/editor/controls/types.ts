@@ -20,4 +20,5 @@ export type Field = {
   fallback?: Json
   options: Option[]
   invalid?: boolean
+  describedBy?: string
 }

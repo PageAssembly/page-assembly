@@ -19,7 +19,7 @@ function changeAmount(event: Event) {
 
 <template>
   <div class="dimension-field">
-    <input type="number" :aria-label="control.label" :aria-invalid="invalid"
+    <input type="number" :aria-label="control.label" :aria-invalid="invalid" :aria-describedby="describedBy"
       :value="value ? current?.value : ''" :placeholder="current?.value === undefined ? undefined : String(current.value)"
       :min="range.minimum" :max="range.maximum" @input="changeAmount">
     <select :aria-label="`${control.label} unit`" :disabled="invalid" :value="current?.unit ?? 'px'"

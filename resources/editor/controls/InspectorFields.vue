@@ -2,7 +2,8 @@
 import { computed, ref, watch } from 'vue'
 import { fieldRule, propDefault, type Document, type Element, type Json, type StyleState, type Viewport } from '../../document/document'
 import { designTokens, inherited, states } from '../../document/styles'
-import { registry } from './registry'
+import InspectorControl from './InspectorControl.vue'
+import EditorIcon from '../ui/EditorIcon.vue'
 import type { Control, Tab } from './types'
 
 const props = defineProps<{
@@ -39,49 +40,68 @@ function field(control: Control) {
 }
 
 function update(control: Control, value: Json | undefined, coalesce = true) {
-  if (value === undefined && invalid.value.has(control.key)) {
-    revisions.value.set(control.key, (revisions.value.get(control.key) ?? 0) + 1)
-  }
+  if (value === undefined && invalid.value.has(control.key)) discard(control)
   const accepted = props.change(tab.value.binding, control.key, value, state.value, coalesce)
   if (accepted) invalid.value.delete(control.key)
   else invalid.value.add(control.key)
   return accepted
 }
 
-function resettable(control: Control) {
-  const { value, fallback } = field(control)
-  return value !== undefined && (tab.value.binding === 'styles' || value !== fallback) || invalid.value.has(control.key)
+function discard(control: Control) {
+  invalid.value.delete(control.key)
+  revisions.value.set(control.key, (revisions.value.get(control.key) ?? 0) + 1)
+}
+
+const sections = computed(() => tab.value.sections.map(section => {
+  const controls = section.controls.filter(visible)
+  const boxes = ['margin', 'padding'].filter(group =>
+    ['top', 'right', 'bottom', 'left'].every(side =>
+      controls.some(control => control.key === group + '_' + side && control.type === 'dimension')))
+  return {
+    ...section,
+    groups: [
+      { name: '', controls: controls.filter(control => !boxes.some(box => control.key === box || control.key.startsWith(box + '_'))) },
+      ...boxes.map(box => ({
+        name: box,
+        controls: ['_top', '_left', '_right', '_bottom', ''].flatMap(suffix =>
+          controls.filter(control => control.key === box + suffix)),
+      })),
+    ].filter(group => group.controls.length),
+  }
+}))
+
+function controlProps(control: Control) {
+  const data = field(control)
+  return {
+    ...data,
+    revision: `${props.node.id}:${tab.value.binding === 'styles' ? props.viewport + ':' + state.value : 'props'}:${revisions.value.get(control.key) ?? 0}`,
+    resettable: data.value !== undefined && (tab.value.binding === 'styles' || data.value !== data.fallback),
+    showSource: tab.value.binding === 'styles',
+    canvasReady: props.canvasReady,
+  }
 }
 </script>
 
 <template>
-  <template v-if="tab">
+  <div class="inspector-tools">
+    <slot name="selection" />
     <div class="control-tabs" role="group" aria-label="Widget settings">
-      <button v-for="item in tabs" :key="item.label" type="button" :aria-pressed="active === item.label"
+      <button v-for="item in tabs" :key="item.label" type="button" :aria-pressed="tab === item"
         @click="active = item.label">{{ item.label }}</button>
     </div>
     <label v-if="tab.binding === 'styles'" class="style-state">
-      <span>State · {{ viewport }}</span>
+      <span class="responsive-badge"><EditorIcon :name="viewport" />{{ viewport }}</span>
       <select v-model="state" aria-label="Style state">
         <option v-for="item in states" :key="item" :value="item">{{ item === 'default' ? 'Normal' : item === 'hover' ? 'Hover' : 'Focus' }}</option>
       </select>
     </label>
-    <fieldset v-for="section in tab.sections" :key="section.label" class="control-section">
-      <legend v-if="tab.binding === 'styles'">{{ section.label }}</legend>
-      <template v-for="control in section.controls" :key="control.key">
-        <div v-if="visible(control)" class="control-field">
-          <div class="field-heading">
-            <span>{{ control.label }}</span>
-            <button type="button" :aria-label="`Reset ${control.label}`" :disabled="!resettable(control)" @click="update(control, undefined)">Reset</button>
-          </div>
-          <component :is="registry[control.type]" :key="`${node.id}:${tab.binding === 'styles' ? viewport + ':' + state : 'props'}:${revisions.get(control.key) ?? 0}`" v-bind="field(control)" @update="update(control, $event)" />
-          <small v-if="invalid.has(control.key)" role="alert">Enter a valid {{ control.label.toLowerCase() }}.</small>
-          <small v-else-if="tab.binding === 'styles' && field(control).value === undefined">
-            {{ field(control).fallback === undefined ? 'Default' : 'Inherited' }}
-          </small>
-          <button v-if="control.inline" type="button" :disabled="!canvasReady" @click="emit('inline')">Edit on canvas</button>
-        </div>
-      </template>
-    </fieldset>
-  </template>
+  </div>
+  <details v-for="section in sections" :key="tab.label + section.label" class="control-section" open>
+    <summary><EditorIcon name="chevron" />{{ section.label }}</summary>
+    <div v-for="group in section.groups" :key="group.name" :class="group.name ? 'box-model' : 'section-fields'" :data-box="group.name || undefined">
+      <span v-if="group.name" class="box-label">{{ group.name }}</span>
+      <InspectorControl v-for="control in group.controls" :key="control.key" v-bind="controlProps(control)"
+        @update="update(control, $event)" @discard="discard(control)" @inline="emit('inline')" />
+    </div>
+  </details>
 </template>

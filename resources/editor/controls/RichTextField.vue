@@ -8,6 +8,7 @@ import type { Editor, ChainedCommands } from '@tiptap/core'
 import type { Json } from '../../document/document'
 import { emptyRichText, isRichLink, type RichNode } from '../../document/rich-text'
 import { richTextValue, sanitizeRichPaste, textAlignments } from './rich-text-editor'
+import EditorIcon from '../ui/EditorIcon.vue'
 import type { Field } from './types'
 
 const props = defineProps<Field & { commit: (value: Json, coalesce: boolean) => boolean }>()
@@ -85,8 +86,10 @@ watch(() => props.value, value => {
   const { anchor, head } = instance.state.selection
   applyCanonical(instance, (value ?? emptyRichText) as RichNode, anchor, head)
 })
-watch([editor, () => props.invalid], ([instance, invalid]) => {
+watch([editor, () => props.invalid, () => props.describedBy], ([instance, invalid, description]) => {
   instance?.view.dom.setAttribute('aria-invalid', String(Boolean(invalid)))
+  if (description) instance?.view.dom.setAttribute('aria-describedby', description)
+  else instance?.view.dom.removeAttribute('aria-describedby')
 })
 
 function run(action: (chain: ChainedCommands) => ChainedCommands) {
@@ -107,16 +110,16 @@ function active(name: string | Record<string, unknown>, attrs?: Record<string, u
 }
 
 const formats = [
-  { label: 'Bold', text: 'B', name: 'bold', action: (chain: ChainedCommands) => chain.toggleBold() },
-  { label: 'Italic', text: 'I', name: 'italic', action: (chain: ChainedCommands) => chain.toggleItalic() },
-  { label: 'Underline', text: 'U', name: 'underline', action: (chain: ChainedCommands) => chain.toggleUnderline() },
-  { label: 'Strikethrough', text: 'S', name: 'strike', action: (chain: ChainedCommands) => chain.toggleStrike() },
-  { label: 'Unordered list', text: '• List', name: 'bulletList', action: (chain: ChainedCommands) => chain.toggleBulletList() },
-  { label: 'Ordered list', text: '1. List', name: 'orderedList', action: (chain: ChainedCommands) => chain.toggleOrderedList() },
-  { label: 'Blockquote', text: 'Quote', name: 'blockquote', action: (chain: ChainedCommands) => chain.toggleBlockquote() },
-  { label: 'Inline code', text: 'Code', name: 'code', action: (chain: ChainedCommands) => chain.toggleCode() },
-  { label: 'Code block', text: 'Code block', name: 'codeBlock', action: (chain: ChainedCommands) => chain.toggleCodeBlock() },
-]
+  { label: 'Bold', name: 'bold', action: (chain: ChainedCommands) => chain.toggleBold() },
+  { label: 'Italic', name: 'italic', action: (chain: ChainedCommands) => chain.toggleItalic() },
+  { label: 'Underline', name: 'underline', action: (chain: ChainedCommands) => chain.toggleUnderline() },
+  { label: 'Strikethrough', name: 'strike', action: (chain: ChainedCommands) => chain.toggleStrike() },
+  { label: 'Unordered list', name: 'bulletList', action: (chain: ChainedCommands) => chain.toggleBulletList() },
+  { label: 'Ordered list', name: 'orderedList', action: (chain: ChainedCommands) => chain.toggleOrderedList() },
+  { label: 'Blockquote', name: 'blockquote', action: (chain: ChainedCommands) => chain.toggleBlockquote() },
+  { label: 'Inline code', name: 'code', action: (chain: ChainedCommands) => chain.toggleCode() },
+  { label: 'Code block', name: 'codeBlock', action: (chain: ChainedCommands) => chain.toggleCodeBlock() },
+] as const
 const levels = [1, 2, 3, 4, 5, 6] as const
 
 function changeBlock(event: Event) {
@@ -156,14 +159,19 @@ function closeLink(remove = false) {
         <option value="">Paragraph</option>
         <option v-for="level in levels" :key="level" :value="level">Heading {{ level }}</option>
       </select>
-      <select aria-label="Text alignment" :value="textAlignments.find(textAlign => active({ textAlign })) ?? ''"
-        @change="run(chain => chain.setTextAlign(($event.target as HTMLSelectElement).value))">
-        <option value="" disabled>Alignment</option>
-        <option v-for="alignment in textAlignments" :key="alignment">{{ alignment }}</option>
-      </select>
-      <button v-for="format in formats" :key="format.name" :data-format="format.name" type="button" :title="format.label"
-        :aria-label="format.label" :aria-pressed="active(format.name)" @mousedown.prevent @click="run(format.action)">{{ format.text }}</button>
-      <button type="button" :aria-pressed="active('link')" @mousedown.prevent @click="editLink">Link</button>
+      <div class="format-segments" role="group" aria-label="Text alignment">
+        <button v-for="alignment in textAlignments" :key="alignment" type="button" class="pa-icon-button" :title="alignment"
+          :aria-label="alignment" :aria-pressed="active({ textAlign: alignment })"
+          @mousedown.prevent @click="run(chain => chain.setTextAlign(alignment))"><EditorIcon :name="alignment" /></button>
+      </div>
+      <div class="rich-marks">
+        <button v-for="format in formats" :key="format.name" type="button" class="pa-icon-button" :title="format.label"
+          :aria-label="format.label" :aria-pressed="active(format.name)" @mousedown.prevent @click="run(format.action)">
+          <EditorIcon :name="format.name" />
+        </button>
+        <button type="button" class="pa-icon-button" title="Link" aria-label="Link" :aria-pressed="active('link')"
+          @mousedown.prevent @click="editLink"><EditorIcon name="link" /></button>
+      </div>
     </div>
     <div v-if="editingLink" class="rich-link" @keydown.esc.stop.prevent="closeLink()">
       <input ref="linkInput" v-model="url" aria-label="Rich text link URL" :aria-invalid="invalidLink"
