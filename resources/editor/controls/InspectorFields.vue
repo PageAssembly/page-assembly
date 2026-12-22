@@ -4,11 +4,11 @@ import { fieldRule, propDefault, type Document, type Element, type Json, type St
 import { designTokens, inherited, states } from '../../document/styles'
 import InspectorControl from './InspectorControl.vue'
 import EditorIcon from '../ui/EditorIcon.vue'
-import type { Control, Tab } from './types'
+import type { Control, ControlChange, Tab } from './types'
 
 const props = defineProps<{
   node: Element; tabs: Tab[]; viewport: Viewport; settings: Document['settings']; styleDefaults: Document['settings']; canvasReady: boolean
-  change: (binding: Tab['binding'], key: string, value: Json | undefined, state: StyleState, coalesce?: boolean) => boolean
+  change: ControlChange
 }>()
 const emit = defineEmits<{ inline: [] }>()
 const active = ref('Content')

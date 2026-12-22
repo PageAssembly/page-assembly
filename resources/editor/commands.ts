@@ -6,6 +6,7 @@ export type WidgetType = typeof widgetTypes[number]
 export type Location = { parent: string | null; index: number }
 export type Source = { kind: 'insert'; type: WidgetType } | { kind: 'move'; id: string }
 export type Target = { id: string | null; side: 'before' | 'after' | 'inside'; axis: 'x' | 'y' }
+export type MoveDirection = 'up' | 'down' | 'in' | 'out'
 export type Row = { node: Element; depth: number }
 
 export function knownType(node: Element): WidgetType | undefined {
@@ -94,7 +95,7 @@ export function applyLocation(tree: Document, source: Source, to: Location): str
   return from.node.id
 }
 
-export function keyboardLocation(tree: Document, id: string, direction: 'up' | 'down' | 'in' | 'out'): Location | undefined {
+export function keyboardLocation(tree: Document, id: string, direction: MoveDirection): Location | undefined {
   const from = locate(tree.elements, id)
   if (!from) return
   if (direction === 'up' && from.index > 0) return { parent: from.parent, index: from.index - 1 }

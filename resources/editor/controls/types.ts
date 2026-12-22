@@ -1,4 +1,4 @@
-import type { Json, fieldRule } from '../../document/document'
+import type { Json, StyleState, fieldRule } from '../../document/document'
 
 export type ControlType = 'text' | 'textarea' | 'number' | 'select' | 'toggle' | 'color' | 'url' | 'media' | 'rich-text' | 'repeater' | 'dimension'
 export type Control = {
@@ -11,6 +11,7 @@ export type Control = {
   inline: boolean
 }
 export type Tab = { label: string; binding: 'props' | 'styles'; sections: { label: string; controls: Control[] }[] }
+export type ControlChange = (binding: Tab['binding'], key: string, value: Json | undefined, state: StyleState, coalesce?: boolean) => boolean
 export type Metadata = Record<string, Record<number, Tab[]>>
 export type Option = { value: string | number; label: string }
 export type Field = {

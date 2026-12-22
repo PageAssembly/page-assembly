@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { acceptsChildren, applyLocation, copyNode, eligibleLocation, keyboardLocation, knownType, locate, rows, widgetTypes, type Source, type WidgetType } from './commands'
+import { acceptsChildren, applyLocation, copyNode, eligibleLocation, keyboardLocation, knownType, locate, rows, type MoveDirection, type Source, type WidgetType } from './commands'
 import { limits, type Document, type Element, type Json, type StyleState, type Viewport } from '../document/document'
 import { createDraftApi, useDraft } from './persistence'
 import { useEditor } from './session'
@@ -11,7 +11,11 @@ import DragPreview from './DragPreview.vue'
 import EditorIcon from './ui/EditorIcon.vue'
 import { randomUuid } from '../document/uuid'
 import { breakpoints } from '../document/styles'
-import InspectorFields from './controls/InspectorFields.vue'
+import DocumentActions from './regions/DocumentActions.vue'
+import EditorInspector from './regions/EditorInspector.vue'
+import EditorLayers from './regions/EditorLayers.vue'
+import ViewportControls from './regions/ViewportControls.vue'
+import WidgetPalette from './regions/WidgetPalette.vue'
 import type { Metadata, Tab } from './controls/types'
 
 const props = defineProps<{ api: string; canvas: string; csrf: string; documentId: string; controls: Metadata; styleDefaults: Document['settings'] }>()
@@ -58,10 +62,6 @@ const visibleLayers = computed(() => {
     return true
   })
 })
-function layerText(node: Element) {
-  const value = node.props.text || node.props.label || node.props.alt
-  return typeof value === 'string' ? value.trim() : ''
-}
 function toggleBranch(id: string) {
   if (collapsed.value.has(id)) collapsed.value.delete(id)
   else collapsed.value.add(id)
@@ -79,6 +79,8 @@ const tabs = computed(() => {
   const node = selected.value
   return node && Object.hasOwn(props.controls, node.type) ? props.controls[node.type][node.widget_version] ?? [] : []
 })
+const canSave = computed(() => !!base.value && !flushing.value && phase.value !== 'saving' && phase.value !== 'conflict'
+  && (dirty.value || inlineDirty.value || phase.value === 'error'))
 const status = computed(() => ({ loading: 'Loading draft…', ready: inlineDirty.value || dirty.value ? 'Unsaved changes' : 'Saved',
   saving: 'Saving…', error: base.value ? 'Save failed' : 'Could not load draft', conflict: 'Draft conflict' })[phase.value])
 
@@ -306,13 +308,17 @@ function paste() {
   })
 }
 
-function canMove(direction: 'up' | 'down' | 'in' | 'out') {
+function updateTitle(title: string) {
+  editor.transact(tree => { tree.settings.title = title }, 'page:title')
+}
+
+function canMove(direction: MoveDirection) {
   if (!editor.tree || !editor.selection) return false
   const to = keyboardLocation(editor.tree, editor.selection, direction)
   return !!to && eligibleLocation(editor.tree, { kind: 'move', id: editor.selection }, to)
 }
 
-function move(direction: 'up' | 'down' | 'in' | 'out') {
+function move(direction: MoveDirection) {
   const id = editor.selection
   if (!id) return
   const result = editor.transact(tree => {
@@ -441,26 +447,11 @@ onUnmounted(() => {
     <header class="editor-bar">
       <div class="brand"><span class="brand-mark"><EditorIcon name="mark" /></span><div><h1>PageAssembly</h1>
         <span>{{ editor.tree?.settings.title || 'Untitled page' }}</span></div></div>
-      <div class="viewport-controls" role="group" aria-label="Viewport">
-        <div class="viewport-picker">
-        <button v-for="size in (['desktop', 'tablet', 'mobile'] as const)" :key="size" type="button" class="viewport"
-          :title="size" :aria-label="size" :aria-pressed="viewport === size" @click="viewport = size">
-          <EditorIcon :name="size" /><span>{{ size }}</span>
-        </button>
-        </div>
-        <span class="viewport-width">{{ width }} px</span>
-        <label class="zoom-label"><select v-model="zoom" aria-label="Canvas zoom">
-          <option value="fit">Fit</option><option v-for="percent in [50, 75, 100, 125]" :key="percent" :value="percent">{{ percent }}%</option>
-        </select></label>
-      </div>
-      <div class="editor-actions">
-        <span class="save-status" role="status" :data-phase="phase">
-          <EditorIcon v-if="status === 'Saved'" name="check" />{{ status }}
-        </span>
-        <button type="button" class="pa-icon-button" aria-label="Undo" title="Undo · Ctrl or Command + Z" :disabled="!editor.undoSteps.length" @pointerdown="inlineDirty && $event.preventDefault()" @click="editor.undo()"><EditorIcon name="undo" /></button>
-        <button type="button" class="pa-icon-button" aria-label="Redo" title="Redo" :disabled="!editor.redoSteps.length" @pointerdown="inlineDirty && $event.preventDefault()" @click="editor.redo()"><EditorIcon name="redo" /></button>
-        <button type="button" class="pa-button-primary" :disabled="!base || flushing || phase === 'saving' || phase === 'conflict' || (!dirty && !inlineDirty && phase !== 'error')" @click="requestSave()">Save</button>
-      </div>
+      <ViewportControls v-model:viewport="viewport" v-model:zoom="zoom" :width="width" />
+      <DocumentActions :status="status" :phase="phase" :inline-dirty="inlineDirty"
+        :can-undo="!!editor.undoSteps.length" :can-redo="!!editor.redoSteps.length"
+        :can-save="canSave"
+        @undo="editor.undo()" @redo="editor.redo()" @save="requestSave()" />
     </header>
     <div v-if="phase === 'error' || phase === 'conflict' || inlineError || editor.error" class="notice" role="alert"
       :data-tone="phase === 'conflict' || phase === 'error' ? 'warning' : 'error'">
@@ -481,39 +472,12 @@ onUnmounted(() => {
       <button v-for="tab in (['layers', 'canvas', 'inspector'] as const)" :key="tab" type="button" :aria-pressed="panel === tab" @click="panel = tab"><EditorIcon :name="tab === 'canvas' ? 'desktop' : tab" />{{ tab }}</button>
     </nav>
     <aside ref="navigator" class="panel navigator" aria-label="Widgets and layers">
-      <section>
-        <h2><EditorIcon name="plus" />Add widget</h2>
-        <p class="palette-scope">{{ selected && acceptsChildren(selected) ? 'Inside selected container' : selected ? 'After selected layer' : 'At page level' }}</p>
-        <div class="palette">
-          <button v-for="type in widgetTypes" :key="type" type="button" :disabled="!editor.tree"
-            @pointerdown="pointerDown($event, { kind: 'insert', type })" @click="onWidgetClick(type)">
-            <EditorIcon :name="type" /><span>{{ type }}</span>
-          </button>
-        </div>
-      </section>
-      <section class="layers-section">
-        <h2><EditorIcon name="layers" />Layers <span>{{ layers.length }}</span></h2>
-        <div class="layers" data-layer-root :data-edge="hint?.surface === 'navigator' && hint.target.id === null ? 'inside' : undefined">
-          <p v-if="!layers.length" class="side-note">{{ editor.tree ? 'Add a widget to start your layout.' : 'Waiting for the draft.' }}</p>
-          <div v-for="{ node, depth } in visibleLayers" :key="node.id" class="layer" :data-layer="node.id"
-            :data-edge="hint?.surface === 'navigator' && hint.target.id === node.id ? hint.target.side : undefined"
-            :style="{ '--depth': Math.min(depth - 1, 12) }">
-            <button v-if="node.children.length" type="button" class="layer-disclosure pa-icon-button"
-              :aria-label="`${collapsed.has(node.id) ? 'Expand' : 'Collapse'} ${node.type} layers`"
-              :aria-expanded="!collapsed.has(node.id)" @click="toggleBranch(node.id)"><EditorIcon name="chevron" /></button>
-            <span v-else class="layer-disclosure-spacer" aria-hidden="true"></span>
-            <button type="button" class="layer-label" :aria-pressed="editor.selection === node.id"
-              @pointerdown="pointerDown($event, { kind: 'move', id: node.id })" @click="onLayerClick(node.id)"
-              @contextmenu.prevent="openContext($event, node)">
-              <EditorIcon :name="knownType(node) ?? 'container'" />
-              <span><strong>{{ knownType(node) ?? node.type }}</strong><small v-if="layerText(node)">{{ layerText(node) }}</small></span>
-            </button>
-            <button type="button" class="layer-menu pa-icon-button" :title="`Actions for ${node.type}`"
-              :aria-label="`Actions for ${node.type}${layerText(node) ? ': ' + layerText(node).slice(0, 80) : ''}`"
-              :aria-expanded="context?.node === node.id" @click.stop="openContext($event, node)"><EditorIcon name="more" /></button>
-          </div>
-        </div>
-      </section>
+      <WidgetPalette :ready="!!editor.tree"
+        :scope-label="selected && acceptsChildren(selected) ? 'Inside selected container' : selected ? 'After selected layer' : 'At page level'"
+        @start-drag="pointerDown" @insert="onWidgetClick" />
+      <EditorLayers :count="layers.length" :ready="!!editor.tree" :visible-layers="visibleLayers" :collapsed="collapsed"
+        :selection="editor.selection" :context-node="context?.node" :drop-target="hint?.surface === 'navigator' ? hint.target : undefined"
+        @toggle-branch="toggleBranch" @select="onLayerClick" @start-drag="pointerDown" @open-context="openContext" />
     </aside>
     <main ref="workspace" class="workspace" aria-label="Canvas workspace">
       <div v-if="editor.tree" class="canvas-meta">
@@ -535,37 +499,10 @@ onUnmounted(() => {
       <div v-else class="workspace-empty"><EditorIcon name="warning" /><strong>Draft unavailable</strong><p>Retry loading from the message above.</p></div>
     </main>
     <aside ref="inspector" class="panel inspector" aria-label="Inspector">
-      <div class="inspector-header"><EditorIcon name="inspector" /><h2>Inspector</h2></div>
-      <section class="widget-settings">
-        <template v-if="selected">
-          <InspectorFields v-if="tabs.length && editor.tree" :node="selected" :tabs="tabs" :viewport="viewport"
-            :settings="editor.tree.settings" :style-defaults="styleDefaults" :canvas-ready="canvasState === 'ready'" :change="changeControl" @inline="openInline">
-            <template #selection>
-              <div class="selection-heading">
-                <EditorIcon :name="knownType(selected) ?? 'layers'" />
-                <div><h2 class="widget-type">{{ knownType(selected) ?? selected.type }}</h2>
-                  <p v-if="layerText(selected)">{{ layerText(selected) }}</p></div>
-              </div>
-            </template>
-          </InspectorFields>
-          <p v-else class="side-note">This widget version can be moved or copied. Its content is preserved.</p>
-          <div class="inspector-actions" role="group" aria-label="Move selected layer">
-            <button type="button" :disabled="!canMove('up')" title="Alt + Up" @click="move('up')">Up</button>
-            <button type="button" :disabled="!canMove('down')" title="Alt + Down" @click="move('down')">Down</button>
-            <button type="button" :disabled="!canMove('out')" title="Alt + Left" @click="move('out')">Outdent</button>
-            <button type="button" :disabled="!canMove('in')" title="Alt + Right" @click="move('in')">Indent</button>
-          </div>
-          <div class="inspector-actions" role="group" aria-label="Edit selected layer">
-            <button type="button" @click="duplicate()">Duplicate</button><button type="button" @click="copy()">Copy</button>
-            <button type="button" :disabled="!editor.clipboard" @click="paste()">Paste</button><button type="button" class="pa-button-danger" @click="remove()">Delete</button>
-          </div>
-        </template>
-        <div v-else class="selection-heading"><EditorIcon name="layers" /><h2>Select a widget</h2></div>
-      </section>
-      <section class="page-settings"><h2>Page settings</h2>
-        <label>Title <input :value="editor.tree?.settings.title || ''" :disabled="!editor.tree" maxlength="255"
-          @input="editor.transact(tree => { tree.settings.title = ($event.target as HTMLInputElement).value }, 'page:title')"></label>
-      </section>
+      <EditorInspector :selected="selected" :tabs="tabs" :viewport="viewport" :settings="editor.tree?.settings"
+        :style-defaults="styleDefaults" :canvas-ready="canvasState === 'ready'" :has-clipboard="!!editor.clipboard"
+        :change-control="changeControl" :can-move="canMove"
+        @inline="openInline" @move="move" @duplicate="duplicate" @copy="copy" @paste="paste" @remove="remove" @update-title="updateTitle" />
     </aside>
     <div class="sr-only" aria-live="polite">{{ feedback }}</div>
     <DragPreview :state="drag.preview" :target="hint?.target" />
