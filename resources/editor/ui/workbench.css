@@ -105,7 +105,12 @@
 }
 [data-pa-editor-theme="workbench"] .save-status:is([data-phase="error"], [data-phase="conflict"]) { color: #f8d7a4; }
 
-[data-pa-editor-theme="workbench"] .navigator { padding-top: 0; }
+[data-pa-editor-theme="workbench"] .navigator {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
 [data-pa-editor-theme="workbench"] .structure-heading,
 [data-pa-editor-theme="workbench"] .inspector-header {
   background: var(--pa-ui-hover);
@@ -116,10 +121,20 @@
   border-bottom: 1px solid var(--pa-ui-divider);
 }
 [data-pa-editor-theme="workbench"] .inspector { padding-top: 0; }
-[data-pa-editor-theme="workbench"] .layers-section { border: 0; margin-top: 0; }
+[data-pa-editor-theme="workbench"] .structure-heading { margin-inline: 0; flex: none; }
+[data-pa-editor-theme="workbench"] .layers-section {
+  border: 0;
+  margin-top: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline: var(--pa-ui-space-3);
+  scrollbar-color: var(--pa-ui-scrollbar) transparent;
+}
 [data-pa-editor-theme="workbench"] .widget-palette {
   border-top: 1px solid var(--pa-ui-divider);
-  margin: 10px calc(-1 * var(--pa-ui-space-3)) 0;
+  flex: none;
+  margin: 10px 0 0;
   padding: 10px var(--pa-ui-space-3);
 }
 [data-pa-editor-theme="workbench"] .palette button,

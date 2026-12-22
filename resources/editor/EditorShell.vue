@@ -96,7 +96,14 @@ function send(message: Record<string, unknown>) {
   frame.value?.contentWindow?.postMessage({ ...message, channel: channel.value }, '*')
 }
 
-const drag = useDrag(editor, () => ({ frame: frame.value, navigator: navigator.value, inspector: inspector.value, workspace: workspace.value }), send)
+const drag = useDrag(editor, () => ({
+  frame: frame.value,
+  navigator: layout.value.navigator === 'layers-first'
+    ? navigator.value?.querySelector<HTMLElement>('.layers-section') ?? null
+    : navigator.value,
+  inspector: inspector.value,
+  workspace: workspace.value,
+}), send)
 const { hint } = drag
 const appearanceBusy = computed(() => drag.interacting.value || hostComposing.value || canvasComposing.value)
 const queuedTheme = shallowRef<ThemeId | null>()
