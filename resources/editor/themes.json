@@ -1,0 +1,10 @@
+{
+  "defaultTheme": "workbench",
+  "defaultScheme": "system",
+  "defaultNamespace": "pageassembly",
+  "themes": {
+    "workbench": { "label": "Workbench", "navigator": "layers-first", "zoom": "footer" },
+    "incumbent": { "label": "Classic", "navigator": "palette-first", "zoom": "header" }
+  },
+  "schemes": { "system": "System", "light": "Light", "dark": "Dark" }
+}

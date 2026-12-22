@@ -4,7 +4,6 @@ import EditorIcon from '../ui/EditorIcon.vue'
 
 defineProps<{ width: number }>()
 const viewport = defineModel<Viewport>('viewport', { required: true })
-const zoom = defineModel<number | 'fit'>('zoom', { required: true })
 </script>
 
 <template>
@@ -16,8 +15,6 @@ const zoom = defineModel<number | 'fit'>('zoom', { required: true })
       </button>
     </div>
     <span class="viewport-width">{{ width }} px</span>
-    <label class="zoom-label"><select v-model="zoom" aria-label="Canvas zoom">
-      <option value="fit">Fit</option><option v-for="percent in [50, 75, 100, 125]" :key="percent" :value="percent">{{ percent }}%</option>
-    </select></label>
+    <slot />
   </div>
 </template>

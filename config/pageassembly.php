@@ -11,7 +11,12 @@ return [
         'colors' => [],
         'fonts' => [],
     ],
-    'editor' => ['enabled' => false],
+    'editor' => [
+        'enabled' => false,
+        'default_theme' => 'workbench',
+        'default_scheme' => 'system',
+        'preference_namespace' => 'pageassembly',
+    ],
     'api' => [
         'enabled' => false,
         'prefix' => 'page-assembly/api/v1',

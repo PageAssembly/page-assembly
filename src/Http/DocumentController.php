@@ -54,9 +54,13 @@ final readonly class DocumentController
         $model = $this->authorized($scope, $document, 'view');
         Gate::authorize('update', [$model, $scope]);
 
+        $actor = ($request->getUserResolver())();
+        abort_unless($actor instanceof Authenticatable, 401);
+
         return response()->view('pageassembly::editor', [
             'document' => $model->id,
             'controls' => (new Inspector)->definitions(),
+            'appearance' => EditorAppearance::configured($actor, $scope),
             'styleDefaults' => StyleDefaults::configured($this->schema),
         ])->withHeaders([
             'Cache-Control' => 'private, no-store',

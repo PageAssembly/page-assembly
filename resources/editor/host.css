@@ -1,6 +1,8 @@
 @import "tailwindcss" source(none);
 @import "./ui/tokens.css";
 @import "./ui/primitives.css";
+@import "./ui/appearance.css";
+@import "./ui/workbench.css";
 
 .editor-shell {
   height: 100dvh;

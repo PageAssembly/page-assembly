@@ -7,6 +7,7 @@ defineEmits<{ undo: []; redo: []; save: [] }>()
 
 <template>
   <div class="editor-actions">
+    <slot />
     <span class="save-status" role="status" :data-phase="phase">
       <EditorIcon v-if="status === 'Saved'" name="check" />{{ status }}
     </span>

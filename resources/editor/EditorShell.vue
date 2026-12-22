@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { acceptsChildren, applyLocation, copyNode, eligibleLocation, keyboardLocation, knownType, locate, rows, type MoveDirection, type Source, type WidgetType } from './commands'
 import { limits, type Document, type Element, type Json, type StyleState, type Viewport } from '../document/document'
@@ -11,6 +11,9 @@ import DragPreview from './DragPreview.vue'
 import EditorIcon from './ui/EditorIcon.vue'
 import { randomUuid } from '../document/uuid'
 import { breakpoints } from '../document/styles'
+import type { ColorScheme, EditorAppearance, ThemeId } from './appearance'
+import EditorAppearanceControl from './regions/EditorAppearanceControl.vue'
+import ZoomControl from './regions/ZoomControl.vue'
 import DocumentActions from './regions/DocumentActions.vue'
 import EditorInspector from './regions/EditorInspector.vue'
 import EditorLayers from './regions/EditorLayers.vue'
@@ -18,8 +21,13 @@ import ViewportControls from './regions/ViewportControls.vue'
 import WidgetPalette from './regions/WidgetPalette.vue'
 import type { Metadata, Tab } from './controls/types'
 
-const props = defineProps<{ api: string; canvas: string; csrf: string; documentId: string; controls: Metadata; styleDefaults: Document['settings'] }>()
+const props = defineProps<{ api: string; canvas: string; csrf: string; documentId: string; controls: Metadata; styleDefaults: Document['settings']; appearance: EditorAppearance }>()
 const editor = useEditor()
+const { appearance } = props
+const { theme, scheme, layout, themeOverride, schemeOverride } = appearance
+const inspectorVisible = ref(true)
+const hostComposing = ref(false)
+const canvasComposing = ref(false)
 const inlineDirty = ref(false)
 const inlineError = ref('')
 const flushing = ref(false)
@@ -90,6 +98,40 @@ function send(message: Record<string, unknown>) {
 
 const drag = useDrag(editor, () => ({ frame: frame.value, navigator: navigator.value, inspector: inspector.value, workspace: workspace.value }), send)
 const { hint } = drag
+const appearanceBusy = computed(() => drag.interacting.value || hostComposing.value || canvasComposing.value)
+const queuedTheme = shallowRef<ThemeId | null>()
+const queuedScheme = shallowRef<ColorScheme | null>()
+const navigatorOrder = computed(() => layout.value.navigator === 'layers-first'
+  ? ['layers', 'palette'] as const
+  : ['palette', 'layers'] as const)
+
+function setAppearanceTheme(id: ThemeId | null) {
+  if (appearanceBusy.value) queuedTheme.value = id
+  else {
+    queuedTheme.value = undefined
+    appearance.setTheme(id)
+  }
+}
+
+function setAppearanceScheme(mode: ColorScheme | null) {
+  if (appearanceBusy.value) queuedScheme.value = mode
+  else {
+    queuedScheme.value = undefined
+    appearance.setScheme(mode)
+  }
+}
+
+watch(appearanceBusy, busy => {
+  if (busy) return
+  if (queuedTheme.value !== undefined) appearance.setTheme(queuedTheme.value)
+  if (queuedScheme.value !== undefined) appearance.setScheme(queuedScheme.value)
+  queuedTheme.value = queuedScheme.value = undefined
+})
+
+function preserveEditFocus() {
+  const active = document.activeElement
+  return active === frame.value || !!active?.closest('[data-rich-text-input], input, textarea, [contenteditable="true"]')
+}
 
 function snapshot() {
   if (connected && editor.tree) send({ kind: 'snapshot', version: editor.version, selection: editor.selection, viewport: viewport.value,
@@ -101,6 +143,7 @@ function startCanvas() {
   connected = false
   channel.value = randomUuid()
   canvasState.value = 'loading'
+  canvasComposing.value = false
   canvasTimer = setTimeout(() => {
     connected = false
     drag.clear()
@@ -185,10 +228,12 @@ function receive(event: MessageEvent<unknown>) {
     if (data.closed === true && data.id === inlineId) {
       inlineId = undefined
       inlineDirty.value = false
+      canvasComposing.value = false
       inlineError.value = ''
     } else if (typeof data.dirty === 'boolean') {
       inlineId = data.id
       inlineDirty.value = data.dirty
+      canvasComposing.value = data.composing === true
     }
     return
   }
@@ -442,16 +487,23 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="editor-shell" :data-panel="panel" @click="dismissContext()"
+  <div class="editor-shell" :data-panel="panel" :data-inspector-visible="inspectorVisible" @click="dismissContext()"
+    @compositionstart="hostComposing = true" @compositionend="hostComposing = false"
     @pointermove="drag.move" @pointerup="drag.end($event)" @pointercancel="drag.end($event, true)" @lostpointercapture="drag.end($event, true)">
     <header class="editor-bar">
       <div class="brand"><span class="brand-mark"><EditorIcon name="mark" /></span><div><h1>PageAssembly</h1>
         <span>{{ editor.tree?.settings.title || 'Untitled page' }}</span></div></div>
-      <ViewportControls v-model:viewport="viewport" v-model:zoom="zoom" :width="width" />
+      <ViewportControls v-model:viewport="viewport" :width="width">
+        <ZoomControl v-if="layout.zoom === 'header'" v-model="zoom" />
+      </ViewportControls>
       <DocumentActions :status="status" :phase="phase" :inline-dirty="inlineDirty"
         :can-undo="!!editor.undoSteps.length" :can-redo="!!editor.redoSteps.length"
         :can-save="canSave"
-        @undo="editor.undo()" @redo="editor.redo()" @save="requestSave()" />
+        @undo="editor.undo()" @redo="editor.redo()" @save="requestSave()">
+        <EditorAppearanceControl :theme="theme" :scheme="scheme" :theme-overridden="themeOverride !== null"
+          :scheme-overridden="schemeOverride !== null" :preserve-focus="preserveEditFocus"
+          @theme="setAppearanceTheme" @scheme="setAppearanceScheme" />
+      </DocumentActions>
     </header>
     <div v-if="phase === 'error' || phase === 'conflict' || inlineError || editor.error" class="notice" role="alert"
       :data-tone="phase === 'conflict' || phase === 'error' ? 'warning' : 'error'">
@@ -472,12 +524,15 @@ onUnmounted(() => {
       <button v-for="tab in (['layers', 'canvas', 'inspector'] as const)" :key="tab" type="button" :aria-pressed="panel === tab" @click="panel = tab"><EditorIcon :name="tab === 'canvas' ? 'desktop' : tab" />{{ tab }}</button>
     </nav>
     <aside ref="navigator" class="panel navigator" aria-label="Widgets and layers">
-      <WidgetPalette :ready="!!editor.tree"
-        :scope-label="selected && acceptsChildren(selected) ? 'Inside selected container' : selected ? 'After selected layer' : 'At page level'"
-        @start-drag="pointerDown" @insert="onWidgetClick" />
-      <EditorLayers :count="layers.length" :ready="!!editor.tree" :visible-layers="visibleLayers" :collapsed="collapsed"
-        :selection="editor.selection" :context-node="context?.node" :drop-target="hint?.surface === 'navigator' ? hint.target : undefined"
-        @toggle-branch="toggleBranch" @select="onLayerClick" @start-drag="pointerDown" @open-context="openContext" />
+      <h2 v-if="layout.navigator === 'layers-first'" class="structure-heading">Structure</h2>
+      <template v-for="region in navigatorOrder" :key="region">
+        <WidgetPalette v-if="region === 'palette'" :ready="!!editor.tree"
+          :scope-label="selected && acceptsChildren(selected) ? 'Inside selected container' : selected ? 'After selected layer' : 'At page level'"
+          @start-drag="pointerDown" @insert="onWidgetClick" />
+        <EditorLayers v-else :count="layers.length" :ready="!!editor.tree" :visible-layers="visibleLayers" :collapsed="collapsed"
+          :selection="editor.selection" :context-node="context?.node" :drop-target="hint?.surface === 'navigator' ? hint.target : undefined"
+          @toggle-branch="toggleBranch" @select="onLayerClick" @start-drag="pointerDown" @open-context="openContext" />
+      </template>
     </aside>
     <main ref="workspace" class="workspace" aria-label="Canvas workspace">
       <div v-if="editor.tree" class="canvas-meta">
@@ -504,6 +559,17 @@ onUnmounted(() => {
         :change-control="changeControl" :can-move="canMove"
         @inline="openInline" @move="move" @duplicate="duplicate" @copy="copy" @paste="paste" @remove="remove" @update-title="updateTitle" />
     </aside>
+    <footer v-if="layout.zoom === 'footer'" class="workbench-footer">
+      <p class="selection-path"><EditorIcon name="container" /> Page
+        <template v-if="selected"><EditorIcon name="chevron" />{{ knownType(selected) ?? selected.type }}</template>
+      </p>
+      <div class="workbench-footer-actions">
+        <button type="button" class="inspector-toggle" :aria-pressed="inspectorVisible" @click="inspectorVisible = !inspectorVisible">
+          <EditorIcon name="inspector" />Inspector
+        </button>
+        <ZoomControl v-model="zoom" />
+      </div>
+    </footer>
     <div class="sr-only" aria-live="polite">{{ feedback }}</div>
     <DragPreview :state="drag.preview" :target="hint?.target" />
     <div v-if="context" ref="menu" class="context" role="group" aria-label="Layer actions"

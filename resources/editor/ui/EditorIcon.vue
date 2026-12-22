@@ -12,6 +12,7 @@ const paths = {
   chevron: 'm6 4 4 4-4 4',
   layers: 'm8 2 6 3-6 3-6-3zM2 8l6 3 6-3m-12 3 6 3 6-3',
   inspector: 'M2 3h12v10H2zM9 3v10M11 6h1m-1 3h1',
+  appearance: 'M2 4h12M6 2v4M2 8h12m-4-2v4M2 12h12m-9-2v4',
   container: 'M2 3h12v10H2zM4 5h8v6H4z',
   heading: 'M4 3v10m8-10v10M4 8h8',
   text: 'M3 4h10M3 7h10M3 10h10M3 13h7',

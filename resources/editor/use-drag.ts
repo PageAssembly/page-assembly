@@ -11,6 +11,7 @@ type Surface = 'canvas' | 'navigator'
 type Nodes = { frame: HTMLIFrameElement | null; navigator: HTMLElement | null; inspector: HTMLElement | null; workspace: HTMLElement | null }
 
 export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes, send: (msg: Record<string, unknown>) => void) {
+  const interacting = shallowRef(false)
   const hint = shallowRef<{ target: Target; surface: Surface }>()
   const preview = shallowRef<DragPreview>()
   let active: Drag | undefined
@@ -28,6 +29,7 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     const id = active?.id
     active = undefined
     pointer = undefined
+    interacting.value = false
     assessment = undefined
     probe = undefined
     hint.value = undefined
@@ -45,6 +47,7 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     const label = typeof content === 'string' && content.trim() ? content.trim() : type
     preview.value = { type, label, point }
     active = { id, version, source, point }
+    interacting.value = true
     assessment = undefined
     tick()
   }
@@ -54,6 +57,7 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     suppressClick = false
     const handle = event.currentTarget as HTMLElement
     handle.setPointerCapture(event.pointerId)
+    interacting.value = true
     pointer = { id: event.pointerId, source, start: { x: event.clientX, y: event.clientY }, version: editor.version }
   }
 
@@ -72,6 +76,7 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     pointer = undefined
     if (cancelled) clear()
     else if (active) finish({ x: event.clientX, y: event.clientY })
+    else interacting.value = false
   }
 
   function frameAction(message: FrameAction) {
@@ -198,5 +203,5 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     return allowed
   }
 
-  return { hint, preview, down, move, end, frameAction, canvasTarget, painted, allowClick, clear }
+  return { hint, preview, interacting, down, move, end, frameAction, canvasTarget, painted, allowClick, clear }
 }

@@ -140,8 +140,10 @@ function inlineChanged(edit: Inline): boolean {
   return edit.input.value !== edit.base.replace(/\r\n?/g, '\n')
 }
 
+let inlineComposing = false
+
 function sendInlineState() {
-  if (inline) send({ kind: 'inline-state', id: inline.id, dirty: inlineChanged(inline) })
+  if (inline) send({ kind: 'inline-state', id: inline.id, dirty: inlineChanged(inline), composing: inlineComposing })
 }
 
 function inlinePayload() {
@@ -194,6 +196,8 @@ function startInline(field: HTMLElement) {
       else commitInline(save)
     }
   })
+  input.addEventListener('compositionstart', () => { inlineComposing = true; sendInlineState() })
+  input.addEventListener('compositionend', () => { inlineComposing = false; sendInlineState() })
   input.addEventListener('input', () => { edit.sequence++; sendInlineState() })
   input.select()
 }
@@ -202,6 +206,7 @@ function closeInline() {
   if (!inline) return
   const edit = inline
   inline = undefined
+  inlineComposing = false
   edit.input.remove()
   if (edit.field) edit.field.hidden = false
   recovery.hidden = true

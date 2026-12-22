@@ -1,0 +1,39 @@
+.appearance-control { position: relative; }
+.appearance-options {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  z-index: 25;
+  width: 215px;
+  max-width: calc(100vw - 24px);
+  padding: 10px;
+  color: var(--pa-ui-text);
+  background: var(--pa-ui-surface);
+  border-radius: var(--pa-ui-radius-popover);
+  box-shadow: var(--pa-ui-shadow-popover);
+}
+.appearance-options fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.appearance-options fieldset + fieldset { margin-top: 10px; }
+.appearance-options legend { padding: 0 0 5px; font-weight: var(--pa-ui-weight-emphasis); }
+.appearance-choices { display: flex; flex-wrap: wrap; gap: 3px; }
+.appearance-choices button { flex: 1; padding-inline: 5px; }
+.appearance-choices button[aria-pressed="true"] {
+  color: var(--pa-ui-selected-text);
+  background: var(--pa-ui-selected);
+  border-color: var(--pa-ui-action);
+}
+.appearance-options button.appearance-reset {
+  margin-block-start: 4px;
+  border-color: transparent;
+  min-height: 26px;
+  padding-inline: 4px;
+  color: var(--pa-ui-text-muted);
+  background: transparent;
+}
+.appearance-options button.appearance-reset:disabled { color: var(--pa-ui-disabled); }
+@media (max-width: 620px) {
+  .appearance-control { position: static; }
+  .editor-bar { position: relative; }
+  .appearance-options { inset-block-start: 38px; inset-inline-end: 8px; }
+  .editor-actions { gap: 3px; }
+}

@@ -7,7 +7,7 @@ defineEmits<{ startDrag: [event: PointerEvent, source: Source]; insert: [type: W
 </script>
 
 <template>
-  <section>
+  <section class="widget-palette">
     <h2><EditorIcon name="plus" />Add widget</h2>
     <p class="palette-scope">{{ scopeLabel }}</p>
     <div class="palette">
