@@ -487,8 +487,8 @@ watch(focusDock, enabled => {
   tray.value = enabled && panel.value === 'layers' ? 'layers' : null
 })
 
-async function openPalette() {
-  if (focusDock.value) { openTray('insert', trayTrigger('insert')); return }
+async function openPalette(event: MouseEvent) {
+  if (focusDock.value) { openTray('insert', event.currentTarget as HTMLElement); return }
   panel.value = 'layers'
   await nextTick()
   navigator.value?.querySelector<HTMLButtonElement>('.palette button:not(:disabled)')?.focus()
