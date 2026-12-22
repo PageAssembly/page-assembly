@@ -96,12 +96,14 @@ function controlProps(control: Control) {
       </select>
     </label>
   </div>
-  <details v-for="section in sections" :key="tab.label + section.label" class="control-section" open>
-    <summary><EditorIcon name="chevron" />{{ section.label }}</summary>
-    <div v-for="group in section.groups" :key="group.name" :class="group.name ? 'box-model' : 'section-fields'" :data-box="group.name || undefined">
-      <span v-if="group.name" class="box-label">{{ group.name }}</span>
-      <InspectorControl v-for="control in group.controls" :key="control.key" v-bind="controlProps(control)"
-        @update="update(control, $event)" @discard="discard(control)" @inline="emit('inline')" />
-    </div>
-  </details>
+  <div class="inspector-sections">
+    <details v-for="section in sections" :key="tab.label + section.label" class="control-section" open>
+      <summary><EditorIcon name="chevron" />{{ section.label }}</summary>
+      <div v-for="group in section.groups" :key="group.name" :class="group.name ? 'box-model' : 'section-fields'" :data-box="group.name || undefined">
+        <span v-if="group.name" class="box-label">{{ group.name }}</span>
+        <InspectorControl v-for="control in group.controls" :key="control.key" v-bind="controlProps(control)"
+          @update="update(control, $event)" @discard="discard(control)" @inline="emit('inline')" />
+      </div>
+    </details>
+  </div>
 </template>

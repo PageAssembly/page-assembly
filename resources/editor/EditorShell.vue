@@ -58,6 +58,7 @@ const height = ref(640)
 const panel = ref<'layers' | 'canvas' | 'inspector'>('canvas')
 type Tray = 'layers' | 'insert'
 const focusDock = computed(() => layout.value.navigator === 'trays')
+const contextStage = computed(() => layout.value.navigator === 'raised')
 const tray = ref<Tray | null>(null)
 const inspectorToggle = ref<HTMLButtonElement>()
 const shell = ref<HTMLElement>()
@@ -115,7 +116,7 @@ const { hint } = drag
 const appearanceBusy = computed(() => drag.interacting.value || hostComposing.value || canvasComposing.value)
 const queuedTheme = shallowRef<ThemeId | null>()
 const queuedScheme = shallowRef<ColorScheme | null>()
-const navigatorOrder = computed(() => layout.value.navigator === 'layers-first'
+const navigatorOrder = computed(() => layout.value.navigator === 'layers-first' || contextStage.value
   ? ['layers', 'palette'] as const
   : ['palette', 'layers'] as const)
 
@@ -475,6 +476,7 @@ function showPanel(destination: 'layers' | 'canvas' | 'inspector', event: MouseE
   }
   closeTray()
   panel.value = destination
+  if (contextStage.value && destination === 'inspector') inspectorVisible.value = true
 }
 
 function closeInspector() {
@@ -482,13 +484,14 @@ function closeInspector() {
   void nextTick(() => inspectorToggle.value?.focus({ preventScroll: true }))
 }
 
-watch(focusDock, enabled => {
+watch(() => layout.value.navigator, () => {
+  if (tray.value === 'insert') closeTray()
   trayReturn = null
-  tray.value = enabled && panel.value === 'layers' ? 'layers' : null
+  tray.value = focusDock.value && panel.value === 'layers' ? 'layers' : null
 })
 
 async function openPalette(event: MouseEvent) {
-  if (focusDock.value) { openTray('insert', event.currentTarget as HTMLElement); return }
+  if (focusDock.value || contextStage.value) { openTray('insert', event.currentTarget as HTMLElement); return }
   panel.value = 'layers'
   await nextTick()
   navigator.value?.querySelector<HTMLButtonElement>('.palette button:not(:disabled)')?.focus()
@@ -589,7 +592,7 @@ onUnmounted(() => {
         <button v-if="focusDock" class="focus-dock-panel" data-tray-trigger="layers" type="button" aria-controls="editor-navigator"
           :aria-expanded="tray === 'layers'" @click="openTray('layers', $event.currentTarget as HTMLElement)"><EditorIcon name="layers" />Layers</button>
         <ViewportControls v-model:viewport="viewport" :width="width">
-          <ZoomControl v-if="layout.zoom !== 'footer'" v-model="zoom" />
+          <ZoomControl v-if="layout.zoom === 'header' || layout.zoom === 'dock'" v-model="zoom" />
         </ViewportControls>
         <button v-if="focusDock" ref="inspectorToggle" class="focus-dock-panel" type="button" aria-controls="editor-inspector"
           :aria-expanded="inspectorVisible" @click="inspectorVisible = !inspectorVisible"><EditorIcon name="inspector" />Inspector</button>
@@ -627,40 +630,50 @@ onUnmounted(() => {
       <button v-if="focusDock" data-tray-trigger="insert" type="button" aria-controls="editor-navigator"
         :aria-expanded="tray === 'insert'" @click="openTray('insert', $event.currentTarget as HTMLElement)"><EditorIcon name="plus" />Insert</button>
     </nav>
-    <aside id="editor-navigator" ref="navigator" class="panel navigator" :aria-label="focusDock ? tray === 'insert' ? 'Insert tray' : 'Layers tray' : 'Widgets and layers'">
-      <div v-if="focusDock" class="tray-header">
+    <aside id="editor-navigator" ref="navigator" class="panel navigator" :aria-label="tray === 'insert' ? 'Insert tray' : focusDock ? 'Layers tray' : contextStage ? 'Layers' : 'Widgets and layers'">
+      <div v-if="focusDock || (contextStage && tray === 'insert')" class="tray-header">
         <h2>{{ tray === 'insert' ? 'Insert' : 'Layers' }}</h2>
         <button type="button" class="pa-icon-button tray-close" aria-label="Close tray" @click="closeTray(true)"><EditorIcon name="close" /></button>
       </div>
       <h2 v-if="layout.navigator === 'layers-first'" class="structure-heading">Structure</h2>
       <template v-for="region in navigatorOrder" :key="region">
-        <WidgetPalette v-if="region === 'palette'" v-show="!focusDock || tray === 'insert'" :ready="!!editor.tree"
+        <WidgetPalette v-if="region === 'palette'" v-show="(!focusDock && !contextStage) || tray === 'insert'" :ready="!!editor.tree"
           :scope-label="selected && acceptsChildren(selected) ? 'Inside selected container' : selected ? 'After selected layer' : 'At page level'"
           @start-drag="pointerDown" @insert="onWidgetClick" />
-        <EditorLayers v-else v-show="!focusDock || tray === 'layers'" :count="layers.length" :ready="!!editor.tree" :visible-layers="visibleLayers" :collapsed="collapsed"
+        <EditorLayers v-else v-show="contextStage ? tray !== 'insert' : !focusDock || tray === 'layers'" :count="layers.length" :ready="!!editor.tree" :visible-layers="visibleLayers" :collapsed="collapsed"
           :selection="editor.selection" :context-node="context?.node" :drop-target="hint?.surface === 'navigator' ? hint.target : undefined"
           @toggle-branch="toggleBranch" @select="onLayerClick" @start-drag="pointerDown" @open-context="openContext" />
       </template>
     </aside>
-    <main ref="workspace" class="workspace" aria-label="Canvas workspace">
-      <div v-if="editor.tree" class="canvas-meta">
-        <span><EditorIcon :name="viewport" />{{ viewport }}</span>
-        <button v-if="!layers.length" class="canvas-add" type="button" @click="openPalette"><EditorIcon name="plus" />Add widget</button>
-        <span>{{ width }} px · {{ Math.round(scale * 100) }}%</span>
+    <div class="editor-stage">
+      <div v-if="contextStage" class="context-stage-tools" role="group" aria-label="Stage controls">
+        <button type="button" data-tray-trigger="insert" aria-controls="editor-navigator"
+          :aria-expanded="tray === 'insert'" @click="openPalette"><EditorIcon name="plus" />Insert</button>
+        <ZoomControl v-model="zoom" />
+        <button type="button" class="pa-icon-button context-inspector-toggle" aria-label="Toggle Inspector" title="Toggle Inspector"
+          aria-controls="editor-inspector" :aria-expanded="inspectorVisible"
+          @click="inspectorVisible = !inspectorVisible"><EditorIcon name="inspector" /></button>
       </div>
-      <div v-if="editor.tree" class="sheet" :style="{ width: `${width * scale}px`, height: `${height}px` }">
-        <div v-if="canvasState === 'error'" class="canvas-state" role="alert">
-          <strong>The canvas did not load.</strong>
-          <p>Your document is still available in Layers and Inspector.</p>
-          <button type="button" @click="startCanvas()">Retry canvas</button>
+      <main ref="workspace" class="workspace" aria-label="Canvas workspace">
+        <div v-if="editor.tree" class="canvas-meta">
+          <span><EditorIcon :name="viewport" />{{ viewport }}</span>
+          <button v-if="!layers.length" class="canvas-add" type="button" @click="openPalette"><EditorIcon name="plus" />Add widget</button>
+          <span>{{ width }} px · {{ Math.round(scale * 100) }}%</span>
         </div>
-        <div v-if="canvasState === 'loading'" class="canvas-state" aria-busy="true">Loading canvas…</div>
-        <iframe v-if="canvasState !== 'error'" :key="channel" ref="frame" title="Page canvas" sandbox="allow-scripts" referrerpolicy="no-referrer" :class="{ 'canvas-starting': canvasState === 'loading' }" :src="`${canvas}#${channel}`"
-          :style="{ width: `${width}px`, height: `${height / scale}px`, transform: `scale(${scale})` }"></iframe>
-      </div>
-      <div v-else-if="phase === 'loading'" class="loading" aria-label="Loading draft" aria-busy="true"><span></span><span></span><span></span></div>
-      <div v-else class="workspace-empty"><EditorIcon name="warning" /><strong>Draft unavailable</strong><p>Retry loading from the message above.</p></div>
-    </main>
+        <div v-if="editor.tree" class="sheet" :style="{ width: `${width * scale}px`, height: `${height}px` }">
+          <div v-if="canvasState === 'error'" class="canvas-state" role="alert">
+            <strong>The canvas did not load.</strong>
+            <p>Your document is still available in Layers and Inspector.</p>
+            <button type="button" @click="startCanvas()">Retry canvas</button>
+          </div>
+          <div v-if="canvasState === 'loading'" class="canvas-state" aria-busy="true">Loading canvas…</div>
+          <iframe v-if="canvasState !== 'error'" :key="channel" ref="frame" title="Page canvas" sandbox="allow-scripts" referrerpolicy="no-referrer" :class="{ 'canvas-starting': canvasState === 'loading' }" :src="`${canvas}#${channel}`"
+            :style="{ width: `${width}px`, height: `${height / scale}px`, transform: `scale(${scale})` }"></iframe>
+        </div>
+        <div v-else-if="phase === 'loading'" class="loading" aria-label="Loading draft" aria-busy="true"><span></span><span></span><span></span></div>
+        <div v-else class="workspace-empty"><EditorIcon name="warning" /><strong>Draft unavailable</strong><p>Retry loading from the message above.</p></div>
+      </main>
+    </div>
     <aside id="editor-inspector" ref="inspector" class="panel inspector" aria-label="Inspector">
       <EditorInspector :selected="selected" :tabs="tabs" :viewport="viewport" :settings="editor.tree?.settings"
         :style-defaults="styleDefaults" :canvas-ready="canvasState === 'ready'" :has-clipboard="!!editor.clipboard"

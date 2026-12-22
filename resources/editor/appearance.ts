@@ -4,7 +4,7 @@ import registry from './themes.json'
 export type ThemeId = keyof typeof registry.themes
 export type ColorScheme = keyof typeof registry.schemes
 
-type Theme = { label: string; navigator: 'layers-first' | 'palette-first' | 'trays'; zoom: 'header' | 'footer' | 'dock' }
+type Theme = { label: string; navigator: 'layers-first' | 'palette-first' | 'trays' | 'raised'; zoom: 'header' | 'footer' | 'dock' | 'stage' }
 export const themes: Readonly<Record<ThemeId, Theme>> = registry.themes as Readonly<Record<ThemeId, Theme>>
 export const schemes: Readonly<Record<ColorScheme, string>> = registry.schemes
 

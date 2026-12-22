@@ -26,7 +26,7 @@ async function restore(discard: boolean) {
 </script>
 
 <template>
-  <div ref="root" class="control-field" :data-control="control.key" :data-source="showSource && value !== undefined ? 'local' : undefined">
+  <div ref="root" class="control-field" :data-control="control.key" :data-control-type="control.type" :data-source="showSource && value !== undefined ? 'local' : undefined">
     <div class="field-heading">
       <span>{{ control.label }}</span>
       <span v-if="showSource && value !== undefined" class="field-source" title="Local override">Local</span>
