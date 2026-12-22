@@ -4,6 +4,7 @@
   "defaultNamespace": "pageassembly",
   "themes": {
     "workbench": { "label": "Workbench", "navigator": "layers-first", "zoom": "footer" },
+    "focus": { "label": "Focus", "navigator": "trays", "zoom": "dock" },
     "incumbent": { "label": "Classic", "navigator": "palette-first", "zoom": "header" }
   },
   "schemes": { "system": "System", "light": "Light", "dark": "Dark" }

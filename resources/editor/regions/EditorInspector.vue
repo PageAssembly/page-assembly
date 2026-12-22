@@ -29,7 +29,7 @@ defineEmits<{
 </script>
 
 <template>
-  <div class="inspector-header"><EditorIcon name="inspector" /><h2>Inspector</h2></div>
+  <div class="inspector-header"><EditorIcon name="inspector" /><h2>Inspector</h2><slot /></div>
   <section class="widget-settings">
     <template v-if="selected">
       <InspectorFields v-if="tabs.length && settings" :node="selected" :tabs="tabs" :viewport="viewport"

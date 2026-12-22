@@ -3,6 +3,7 @@
 @import "./ui/primitives.css";
 @import "./ui/appearance.css";
 @import "./ui/workbench.css";
+@import "./ui/focus.css";
 
 .editor-shell {
   height: 100dvh;

@@ -56,6 +56,13 @@ const scale = computed(() => zoom.value === 'fit'
   : zoom.value / 100)
 const height = ref(640)
 const panel = ref<'layers' | 'canvas' | 'inspector'>('canvas')
+type Tray = 'layers' | 'insert'
+const focusDock = computed(() => layout.value.navigator === 'trays')
+const tray = ref<Tray | null>(null)
+const inspectorToggle = ref<HTMLButtonElement>()
+const shell = ref<HTMLElement>()
+let trayReturn: HTMLElement | null = null
+let panelBeforeTray: 'canvas' | 'inspector' = 'canvas'
 const context = ref<{ x: number; y: number; node: string }>()
 const collapsed = ref(new Set<string>())
 const feedback = ref('')
@@ -267,7 +274,10 @@ function receive(event: MessageEvent<unknown>) {
   }
   if (data.version !== editor.version) return
   if (data.kind === 'paint') drag.painted(editor.version)
-  if (data.kind === 'select' && (data.node === null || typeof data.node === 'string')) select(data.node)
+  if (data.kind === 'select' && (data.node === null || typeof data.node === 'string')) {
+    if (tray.value && !drag.interacting.value) closeTray()
+    select(data.node)
+  }
   if (data.kind === 'target' && gesture(data) && Number.isSafeInteger(data.sequence) && typeof data.sequence === 'number' && target(data.target)) {
     drag.canvasTarget(data.id, data.version, data.sequence, data.target)
   }
@@ -416,7 +426,69 @@ function tabFromContext(event: KeyboardEvent) {
   dismissContext(true)
 }
 
+function trayTrigger(kind: Tray) {
+  return Array.from(shell.value?.querySelectorAll<HTMLButtonElement>(`[data-tray-trigger="${kind}"]`) ?? [])
+    .find(button => button.getClientRects().length > 0)
+}
+
+function openTray(kind: Tray, trigger?: HTMLElement) {
+  if (drag.interacting.value) return
+  if (tray.value === kind) { closeTray(true); return }
+  if (!tray.value && panel.value !== 'layers') panelBeforeTray = panel.value
+  dismissContext()
+  trayReturn = trigger ?? trayTrigger(kind) ?? null
+  tray.value = kind
+  panel.value = kind === 'layers' ? 'layers' : 'canvas'
+  void nextTick(() => {
+    const selector = kind === 'insert' ? '.palette button:not(:disabled)' : '.layer-label'
+    const selected = kind === 'layers' ? navigator.value?.querySelector<HTMLButtonElement>('.layer-label[aria-pressed="true"]') : null
+    const target = selected ?? navigator.value?.querySelector<HTMLButtonElement>(selector)
+      ?? navigator.value?.querySelector<HTMLButtonElement>('.tray-close')
+    target?.focus()
+  })
+}
+
+function closeTray(restore = false) {
+  const previous = tray.value
+  if (!previous) return
+  const trigger = trayReturn
+  trayReturn = null
+  tray.value = null
+  panel.value = panelBeforeTray
+  dismissContext()
+  if (restore) void nextTick(() => {
+    const target = trigger?.getClientRects().length ? trigger : trayTrigger(previous)
+    target?.focus({ preventScroll: true })
+  })
+}
+
+function clickOutsideTray(event: PointerEvent) {
+  if (!tray.value || drag.interacting.value || !(event.target instanceof Element)) return
+  if (navigator.value?.contains(event.target) || menu.value?.contains(event.target) || event.target.closest('[data-tray-trigger]')) return
+  closeTray()
+}
+
+function showPanel(destination: 'layers' | 'canvas' | 'inspector', event: MouseEvent) {
+  if (focusDock.value && destination === 'layers') {
+    openTray('layers', event.currentTarget as HTMLElement)
+    return
+  }
+  closeTray()
+  panel.value = destination
+}
+
+function closeInspector() {
+  inspectorVisible.value = false
+  void nextTick(() => inspectorToggle.value?.focus({ preventScroll: true }))
+}
+
+watch(focusDock, enabled => {
+  trayReturn = null
+  tray.value = enabled && panel.value === 'layers' ? 'layers' : null
+})
+
 async function openPalette() {
+  if (focusDock.value) { openTray('insert', trayTrigger('insert')); return }
   panel.value = 'layers'
   await nextTick()
   navigator.value?.querySelector<HTMLButtonElement>('.palette button:not(:disabled)')?.focus()
@@ -424,6 +496,7 @@ async function openPalette() {
 
 function openInline() {
   if (editor.selection && frame.value && canvasState.value === 'ready') {
+    closeTray()
     panel.value = 'canvas'
     frame.value.focus()
     send({ kind: 'edit', node: editor.selection, version: editor.version })
@@ -431,7 +504,12 @@ function openInline() {
 }
 
 function shortcut(key: string, control: boolean, alt: boolean, shift: boolean) {
-  if (key === 'Escape') { dismissContext(!!context.value); drag.clear(); return true }
+  if (key === 'Escape') {
+    if (context.value) dismissContext(true)
+    else if (tray.value) closeTray(true)
+    drag.clear()
+    return true
+  }
   if (key === 'Delete') { remove(); return true }
   if (alt) {
     const directions = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'out', ArrowRight: 'in' } as const
@@ -467,23 +545,28 @@ function onLayerClick(id: string) { if (drag.allowClick()) select(id) }
 function onWidgetClick(type: WidgetType) { if (drag.allowClick()) add(type) }
 function pointerDown(event: PointerEvent, source: Source) { context.value = undefined; drag.down(event, source) }
 
+function measureWorkspace() {
+  const element = workspace.value
+  if (!element || !element.clientHeight) return
+  const style = getComputedStyle(element)
+  workspaceWidth.value = Math.max(1, element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+  const inset = parseFloat(style.getPropertyValue('--pa-workspace-height-inset')) || 76
+  height.value = Math.max(320, element.clientHeight - inset)
+}
+
 let observer: ResizeObserver | undefined
 onMounted(() => {
   window.addEventListener('message', receive)
   window.addEventListener('keydown', keydown)
-  observer = new ResizeObserver(() => {
-    const element = workspace.value
-    if (!element || !element.clientHeight) return
-    const style = getComputedStyle(element)
-    workspaceWidth.value = Math.max(1, element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
-    height.value = Math.max(320, element.clientHeight - 76)
-  })
+  document.addEventListener('pointerdown', clickOutsideTray)
+  observer = new ResizeObserver(measureWorkspace)
   if (workspace.value) observer.observe(workspace.value)
   void draft.open()
 })
 onUnmounted(() => {
   window.removeEventListener('message', receive)
   window.removeEventListener('keydown', keydown)
+  document.removeEventListener('pointerdown', clickOutsideTray)
   window.removeEventListener('beforeunload', warn)
   clearTimeout(canvasTimer)
   clearTimeout(saveRequest?.timer)
@@ -494,15 +577,23 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="editor-shell" :data-panel="panel" :data-inspector-visible="inspectorVisible" @click="dismissContext()"
+  <div ref="shell" class="editor-shell" :data-panel="panel" :data-tray="tray" :data-inspector-visible="inspectorVisible" @click="dismissContext()"
     @compositionstart="hostComposing = true" @compositionend="hostComposing = false"
     @pointermove="drag.move" @pointerup="drag.end($event)" @pointercancel="drag.end($event, true)" @lostpointercapture="drag.end($event, true)">
     <header class="editor-bar">
       <div class="brand"><span class="brand-mark"><EditorIcon name="mark" /></span><div><h1>PageAssembly</h1>
         <span>{{ editor.tree?.settings.title || 'Untitled page' }}</span></div></div>
-      <ViewportControls v-model:viewport="viewport" :width="width">
-        <ZoomControl v-if="layout.zoom === 'header'" v-model="zoom" />
-      </ViewportControls>
+      <div class="editor-controls" :class="{ 'focus-dock': focusDock }">
+        <button v-if="focusDock" class="focus-dock-panel" data-tray-trigger="insert" type="button" aria-controls="editor-navigator"
+          :aria-expanded="tray === 'insert'" @click="openTray('insert', $event.currentTarget as HTMLElement)"><EditorIcon name="plus" />Insert</button>
+        <button v-if="focusDock" class="focus-dock-panel" data-tray-trigger="layers" type="button" aria-controls="editor-navigator"
+          :aria-expanded="tray === 'layers'" @click="openTray('layers', $event.currentTarget as HTMLElement)"><EditorIcon name="layers" />Layers</button>
+        <ViewportControls v-model:viewport="viewport" :width="width">
+          <ZoomControl v-if="layout.zoom !== 'footer'" v-model="zoom" />
+        </ViewportControls>
+        <button v-if="focusDock" ref="inspectorToggle" class="focus-dock-panel" type="button" aria-controls="editor-inspector"
+          :aria-expanded="inspectorVisible" @click="inspectorVisible = !inspectorVisible"><EditorIcon name="inspector" />Inspector</button>
+      </div>
       <DocumentActions :status="status" :phase="phase" :inline-dirty="inlineDirty"
         :can-undo="!!editor.undoSteps.length" :can-redo="!!editor.redoSteps.length"
         :can-save="canSave"
@@ -528,15 +619,25 @@ onUnmounted(() => {
       <p v-if="inlineError && (phase === 'error' || phase === 'conflict')">{{ inlineError }}</p>
     </div>
     <nav class="panel-tabs" aria-label="Editor panels">
-      <button v-for="tab in (['layers', 'canvas', 'inspector'] as const)" :key="tab" type="button" :aria-pressed="panel === tab" @click="panel = tab"><EditorIcon :name="tab === 'canvas' ? 'desktop' : tab" />{{ tab }}</button>
+      <button v-for="tab in (['layers', 'canvas', 'inspector'] as const)" :key="tab" type="button"
+        :data-tray-trigger="focusDock && tab === 'layers' ? 'layers' : undefined"
+        :aria-pressed="panel === tab && (!focusDock || tab !== 'layers' || tray === 'layers')" @click="showPanel(tab, $event)">
+        <EditorIcon :name="tab === 'canvas' ? 'desktop' : tab" />{{ tab }}
+      </button>
+      <button v-if="focusDock" data-tray-trigger="insert" type="button" aria-controls="editor-navigator"
+        :aria-expanded="tray === 'insert'" @click="openTray('insert', $event.currentTarget as HTMLElement)"><EditorIcon name="plus" />Insert</button>
     </nav>
-    <aside ref="navigator" class="panel navigator" aria-label="Widgets and layers">
+    <aside id="editor-navigator" ref="navigator" class="panel navigator" :aria-label="focusDock ? tray === 'insert' ? 'Insert tray' : 'Layers tray' : 'Widgets and layers'">
+      <div v-if="focusDock" class="tray-header">
+        <h2>{{ tray === 'insert' ? 'Insert' : 'Layers' }}</h2>
+        <button type="button" class="pa-icon-button tray-close" aria-label="Close tray" @click="closeTray(true)"><EditorIcon name="close" /></button>
+      </div>
       <h2 v-if="layout.navigator === 'layers-first'" class="structure-heading">Structure</h2>
       <template v-for="region in navigatorOrder" :key="region">
-        <WidgetPalette v-if="region === 'palette'" :ready="!!editor.tree"
+        <WidgetPalette v-if="region === 'palette'" v-show="!focusDock || tray === 'insert'" :ready="!!editor.tree"
           :scope-label="selected && acceptsChildren(selected) ? 'Inside selected container' : selected ? 'After selected layer' : 'At page level'"
           @start-drag="pointerDown" @insert="onWidgetClick" />
-        <EditorLayers v-else :count="layers.length" :ready="!!editor.tree" :visible-layers="visibleLayers" :collapsed="collapsed"
+        <EditorLayers v-else v-show="!focusDock || tray === 'layers'" :count="layers.length" :ready="!!editor.tree" :visible-layers="visibleLayers" :collapsed="collapsed"
           :selection="editor.selection" :context-node="context?.node" :drop-target="hint?.surface === 'navigator' ? hint.target : undefined"
           @toggle-branch="toggleBranch" @select="onLayerClick" @start-drag="pointerDown" @open-context="openContext" />
       </template>
@@ -560,22 +661,26 @@ onUnmounted(() => {
       <div v-else-if="phase === 'loading'" class="loading" aria-label="Loading draft" aria-busy="true"><span></span><span></span><span></span></div>
       <div v-else class="workspace-empty"><EditorIcon name="warning" /><strong>Draft unavailable</strong><p>Retry loading from the message above.</p></div>
     </main>
-    <aside ref="inspector" class="panel inspector" aria-label="Inspector">
+    <aside id="editor-inspector" ref="inspector" class="panel inspector" aria-label="Inspector">
       <EditorInspector :selected="selected" :tabs="tabs" :viewport="viewport" :settings="editor.tree?.settings"
         :style-defaults="styleDefaults" :canvas-ready="canvasState === 'ready'" :has-clipboard="!!editor.clipboard"
         :change-control="changeControl" :can-move="canMove"
-        @inline="openInline" @move="move" @duplicate="duplicate" @copy="copy" @paste="paste" @remove="remove" @update-title="updateTitle" />
+        @inline="openInline" @move="move" @duplicate="duplicate" @copy="copy" @paste="paste" @remove="remove" @update-title="updateTitle">
+        <button v-if="focusDock" type="button" class="pa-icon-button focus-inspector-close" aria-label="Close Inspector"
+          @click="closeInspector"><EditorIcon name="close" /></button>
+      </EditorInspector>
     </aside>
-    <footer v-if="layout.zoom === 'footer'" class="workbench-footer">
+    <footer v-if="layout.zoom !== 'header'" class="workbench-footer">
       <p class="selection-path"><EditorIcon name="container" /> Page
         <template v-if="selected"><EditorIcon name="chevron" />{{ knownType(selected) ?? selected.type }}</template>
       </p>
-      <div class="workbench-footer-actions">
+      <div v-if="layout.zoom === 'footer'" class="workbench-footer-actions">
         <button type="button" class="inspector-toggle" :aria-pressed="inspectorVisible" @click="inspectorVisible = !inspectorVisible">
           <EditorIcon name="inspector" />Inspector
         </button>
         <ZoomControl v-model="zoom" />
       </div>
+      <span v-else class="focus-layer-count">{{ layers.length }} {{ layers.length === 1 ? 'layer' : 'layers' }}</span>
     </footer>
     <div class="sr-only" aria-live="polite">{{ feedback }}</div>
     <DragPreview :state="drag.preview" :target="hint?.target" />
