@@ -27,19 +27,13 @@ function layoutOf(list?: HTMLElement | null): Layout {
 }
 let version = -1
 let requestedGeometry: Observation | undefined
-let scheduleGeometry: (() => void) | undefined
 const geometry = observeCanvasSelection(message => send(message))
 
-function clearGeometry() {
-  geometry.stop()
-  scheduleGeometry = undefined
-}
-
-window.addEventListener('pagehide', clearGeometry)
+window.addEventListener('pagehide', geometry.stop)
 window.addEventListener('pageshow', event => {
   const request = requestedGeometry
   if (event.persisted && request?.node && request.node === selection.value && request.version === version) {
-    scheduleGeometry = geometry.start({ ...request, node: request.node }, mount)
+    geometry.start({ ...request, node: request.node }, mount)
   }
 })
 let lastProbe: (Gesture & { sequence: number }) | undefined
@@ -98,11 +92,10 @@ window.addEventListener('message', async event => {
       version = message.version
       selection.value = typeof message.selection === 'string' ? message.selection : null
       const applied = version
-      if (requestedGeometry?.version !== version || requestedGeometry.node !== selection.value) clearGeometry()
+      if (requestedGeometry?.version !== version || requestedGeometry.node !== selection.value) geometry.stop()
       await nextTick()
       if (changed && inline) placeInline(inline, focused)
       projecting = false
-      scheduleGeometry?.()
       if (first) send({ kind: 'initialized' })
       requestAnimationFrame(() => requestAnimationFrame(() => send({ kind: 'paint', version: applied })))
     } catch { /* Invalid snapshots never replace the canvas. */ }
@@ -112,8 +105,8 @@ window.addEventListener('message', async event => {
     && (message.node === null || message.node === selection.value)) {
     const { request, node, version } = message
     requestedGeometry = { request, node, version }
-    clearGeometry()
-    if (node) scheduleGeometry = geometry.start({ request, node, version }, mount)
+    geometry.stop()
+    if (node) geometry.start({ request, node, version }, mount)
     return
   }
   if (message.kind === 'probe' && gesture(message) && message.version === version
@@ -214,7 +207,6 @@ function startInline(field: HTMLElement) {
   const edit: Inline = { id: randomUuid(), input, node, name, base, sequence: 0 }
   inline = edit
   placeInline(edit, true)
-  scheduleGeometry?.()
   sendInlineState()
   input.addEventListener('blur', () => { if (!projecting && inline === edit) commitInline() })
   input.addEventListener('keydown', event => {
@@ -240,7 +232,6 @@ function closeInline() {
   edit.input.remove()
   if (edit.field) edit.field.hidden = false
   recovery.hidden = true
-  scheduleGeometry?.()
   send({ kind: 'inline-state', id: edit.id, closed: true })
 }
 

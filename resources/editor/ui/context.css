@@ -86,6 +86,7 @@
 .context-stage-tools {
   display: flex;
   justify-self: end;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding: 3px;
@@ -96,6 +97,21 @@
 }
 .context-stage-tools > button { display: inline-flex; align-items: center; gap: 5px; border-color: transparent; }
 .context-stage-tools > button[aria-expanded="true"] { color: var(--pa-ui-selected-text); background: var(--pa-ui-selected); }
+/* Keep the fallback footprint stable when the same buttons move onto the stage. */
+.context-selection-slot { width: 148px; height: 40px; }
+.context-selection-actions {
+  box-sizing: border-box;
+  width: 148px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  background: var(--pa-ui-surface);
+  border: 1px solid var(--pa-ui-divider);
+  border-radius: var(--pa-ui-radius-control);
+}
+.context-selection-actions[data-anchored="true"] { position: fixed; z-index: 6; box-shadow: var(--pa-ui-shadow-popover); }
+.context-selection-actions > button { width: 32px; height: 32px; }
 [data-pa-editor-theme="context"] .workspace {
   grid-area: auto;
   padding: 4px 12px 14px;

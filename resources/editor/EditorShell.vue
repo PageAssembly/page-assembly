@@ -187,6 +187,21 @@ const geometry = useSelectionGeometry(() => ({
   viewport: viewport.value,
 }), send)
 defineExpose({ selectionGeometry: geometry.anchor })
+const selectionPosition = computed(() => drag.interacting.value || tray.value || context.value ? null : geometry.position.value)
+const selectionActions = [
+  { icon: 'duplicate', label: 'Duplicate', run: duplicate },
+  { icon: 'copy', label: 'Copy', run: copy },
+  { icon: 'paste', label: 'Paste', run: paste },
+  { icon: 'delete', label: 'Delete', run: remove },
+] as const
+
+function runSelectionAction(action: typeof selectionActions[number]) {
+  const focused = document.activeElement?.closest('.context-selection-actions')
+  action.run()
+  if (focused && !selected.value) {
+    void nextTick(() => trayTrigger('insert')?.focus())
+  }
+}
 
 watch([theme, panel, viewport, width, height, scale, canvasState, frame, () => editor.version, () => editor.selection],
   geometry.refresh, { flush: 'post' })
@@ -684,6 +699,16 @@ onUnmounted(() => {
         <button type="button" data-tray-trigger="insert" aria-controls="editor-navigator"
           :aria-expanded="tray === 'insert'" @click="openPalette"><EditorIcon name="plus" />Insert</button>
         <ZoomControl v-model="zoom" />
+        <div v-if="selected" class="context-selection-slot">
+          <div class="context-selection-actions" role="group" aria-label="Selection actions"
+            :data-anchored="!!selectionPosition" :style="selectionPosition || undefined">
+            <button v-for="action in selectionActions" :key="action.icon" type="button" class="pa-icon-button"
+              :class="{ 'pa-button-danger': action.icon === 'delete' }" :aria-label="action.label" :title="action.label"
+              :disabled="action.icon === 'paste' && !editor.clipboard" @click="runSelectionAction(action)">
+              <EditorIcon :name="action.icon" />
+            </button>
+          </div>
+        </div>
         <button type="button" class="pa-icon-button context-inspector-toggle" aria-label="Toggle Inspector" title="Toggle Inspector"
           aria-controls="editor-inspector" :aria-expanded="inspectorVisible"
           @click="inspectorVisible = !inspectorVisible"><EditorIcon name="inspector" /></button>

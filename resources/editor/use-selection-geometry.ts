@@ -1,5 +1,5 @@
 import { computed, onUnmounted, shallowRef } from 'vue'
-import { clientBox, readGeometry, translateGeometry, type Edges, type Observation, type SelectionGeometry } from './selection-geometry'
+import { clientBox, clip, readGeometry, translateGeometry, type Edges, type Observation, type SelectionGeometry } from './selection-geometry'
 
 type Source = {
   frame: HTMLIFrameElement | null
@@ -9,20 +9,42 @@ type Source = {
   viewport: string
 }
 
+const toolbarWidth = 148
+const toolbarHeight = 40
+const gap = 4
+
+function toolbarPosition(anchor: Edges, bounds: Edges) {
+  const left = Math.max(bounds.left + gap, Math.min(anchor.left, bounds.right - toolbarWidth - gap))
+  const above = anchor.top - toolbarHeight - gap
+  const below = anchor.bottom + gap
+  const top = above >= bounds.top + gap ? above : below
+  if (left + toolbarWidth + gap > bounds.right || top + toolbarHeight + gap > bounds.bottom) return null
+  return { left: `${left}px`, top: `${top}px` }
+}
+
 export function useSelectionGeometry(source: () => Source, send: (message: Record<string, unknown>) => void) {
   let sequence = 0
-  let current: (Source & Observation) | undefined
+  let current: (Source & Observation & { width: number; height: number }) | undefined
   let sample: SelectionGeometry | undefined
   let pending = 0
+  const position = shallowRef<ReturnType<typeof toolbarPosition>>(null)
   const anchor = shallowRef<Edges | null>(null)
 
   function measure() {
     pending = 0
     const { frame, workspace } = source()
+    if (frame && current && (current.width !== frame.clientWidth || current.height !== frame.clientHeight)) {
+      refresh()
+      return
+    }
     const root = document.documentElement
-    anchor.value = sample?.rect && frame && workspace && getComputedStyle(frame).visibility === 'visible'
-      ? translateGeometry(sample.rect, frame.getBoundingClientRect(), frame.clientWidth, clientBox(workspace), { left: 0, top: 0, right: root.clientWidth, bottom: root.clientHeight })
+    const viewport = { left: 0, top: 0, right: root.clientWidth, bottom: root.clientHeight }
+    const bounds = workspace && clientBox(workspace)
+    anchor.value = sample?.rect && frame && bounds && getComputedStyle(frame).visibility === 'visible'
+      ? translateGeometry(sample.rect, frame.getBoundingClientRect(), frame.clientWidth, bounds, viewport)
       : null
+    const visibleWorkspace = bounds && clip(bounds, viewport)
+    position.value = anchor.value && visibleWorkspace ? toolbarPosition(anchor.value, visibleWorkspace) : null
   }
 
   function schedule() {
@@ -38,6 +60,7 @@ export function useSelectionGeometry(source: () => Source, send: (message: Recor
     pending = 0
     sample = undefined
     anchor.value = null
+    position.value = null
     if (current) {
       window.removeEventListener('scroll', scrolled, true)
       window.removeEventListener('resize', schedule)
@@ -49,8 +72,10 @@ export function useSelectionGeometry(source: () => Source, send: (message: Recor
     const next = source()
     const previous = current
     const active = next.frame && next.workspace && next.node && next.frame.getClientRects().length > 0 && getComputedStyle(next.frame).visibility === 'visible'
+    const width = next.frame?.clientWidth ?? 0
+    const height = next.frame?.clientHeight ?? 0
     if (active && previous && next.frame === previous.frame && next.node === previous.node
-      && next.version === previous.version && next.viewport === previous.viewport) {
+      && next.version === previous.version && next.viewport === previous.viewport && width === previous.width && height === previous.height) {
       schedule()
       return
     }
@@ -58,7 +83,7 @@ export function useSelectionGeometry(source: () => Source, send: (message: Recor
     if (!active && !previous) return
     const request = ++sequence
     if (active) {
-      current = { ...next, request }
+      current = { ...next, request, width, height }
       window.addEventListener('scroll', scrolled, true)
       window.addEventListener('resize', schedule)
     }
@@ -79,5 +104,5 @@ export function useSelectionGeometry(source: () => Source, send: (message: Recor
   }
 
   onUnmounted(clear)
-  return { anchor: computed(() => anchor.value), refresh, clear, receive }
+  return { anchor: computed(() => anchor.value), position: computed(() => position.value), refresh, clear, receive }
 }

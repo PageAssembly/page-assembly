@@ -36,6 +36,10 @@ const paths = {
   link: 'm6 10 4-4M7 5l2-2a3 3 0 0 1 4 4l-2 2m-2 2-2 2a3 3 0 0 1-4-4l2-2',
   up: 'M8 13V3M4 7l4-4 4 4',
   down: 'M8 3v10m-4-4 4 4 4-4',
+  duplicate: 'M6 6h8v8H6zM10 4V2H2v8h2',
+  copy: 'M5 5h8v9H5zM10 3V2H2v9h1',
+  paste: 'M5 3V2h6v1h3v11H2V3zM5 3v2h6V3M5 8h6m-6 3h4',
+  delete: 'M3 4h10M6 4V2h4v2M4 4l1 10h6l1-10M7 7v4m2-4v4',
   close: 'm4 4 8 8m0-8-8 8',
   warning: 'M8 2 1.5 13h13zM8 6v3m0 2h.1',
 }
