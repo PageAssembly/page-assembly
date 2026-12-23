@@ -3,7 +3,7 @@
     "description": "PageAssembly core package for Laravel",
     "license": "MIT",
     "require": {
-        "php": "^8.5",
+        "php": "^8.4|^8.5|^8.6",
         "illuminate/auth": "^13.0",
         "illuminate/cache": "^13.0",
         "illuminate/database": "^13.0",
