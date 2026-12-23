@@ -12,7 +12,6 @@ import DragPreview from './DragPreview.vue'
 import EditorIcon from './ui/EditorIcon.vue'
 import { randomUuid } from '../document/uuid'
 import { breakpoints } from '../document/styles'
-import { decorationPreset } from './canvas-decoration'
 import type { ColorScheme, EditorAppearance, ThemeId } from './appearance'
 import EditorAppearanceControl from './regions/EditorAppearanceControl.vue'
 import ZoomControl from './regions/ZoomControl.vue'
@@ -160,7 +159,7 @@ function snapshot() {
 }
 
 function sendDecoration() {
-  if (connected) send({ kind: 'decoration', preset: decorationPreset(theme.value) })
+  if (connected) send({ kind: 'decoration', preset: theme.value })
 }
 watch(theme, sendDecoration)
 
@@ -651,7 +650,7 @@ onUnmounted(() => {
         <button v-if="focusDock" class="focus-dock-panel" data-tray-trigger="layers" type="button" aria-controls="editor-navigator"
           :aria-expanded="tray === 'layers'" @click="openTray('layers', $event.currentTarget as HTMLElement)"><EditorIcon name="layers" />Layers</button>
         <ViewportControls v-model:viewport="viewport" :width="width">
-          <ZoomControl v-if="layout.zoom === 'header' || layout.zoom === 'dock'" v-model="zoom" />
+          <ZoomControl v-if="layout.zoom === 'dock'" v-model="zoom" />
         </ViewportControls>
         <button v-if="focusDock" ref="inspectorToggle" class="focus-dock-panel" type="button" aria-controls="editor-inspector"
           :aria-expanded="inspectorVisible" @click="inspectorVisible = !inspectorVisible"><EditorIcon name="inspector" />Inspector</button>
@@ -752,7 +751,7 @@ onUnmounted(() => {
           @click="closeInspector"><EditorIcon name="close" /></button>
       </EditorInspector>
     </aside>
-    <footer v-if="layout.zoom !== 'header'" class="workbench-footer">
+    <footer class="workbench-footer">
       <p class="selection-path"><EditorIcon name="container" /> Page
         <template v-if="selected"><EditorIcon name="chevron" />{{ knownType(selected) ?? selected.type }}</template>
       </p>
