@@ -5,6 +5,8 @@ import CanvasNode from './CanvasNode.vue'
 import { acceptsChildren, locate, type Target } from './commands'
 import { gridTarget, scrollSpeed, zone, type Layout, type Point } from './drag'
 import { gesture, point, record, target, type Gesture } from './bridge'
+import { observation, type Observation } from './selection-geometry'
+import { observeCanvasSelection } from './canvas-selection-geometry'
 import './canvas.css'
 import { randomUuid } from '../document/uuid'
 
@@ -24,6 +26,22 @@ function layoutOf(list?: HTMLElement | null): Layout {
   return layout === 'grid' ? 'grid' : 'stack'
 }
 let version = -1
+let requestedGeometry: Observation | undefined
+let scheduleGeometry: (() => void) | undefined
+const geometry = observeCanvasSelection(message => send(message))
+
+function clearGeometry() {
+  geometry.stop()
+  scheduleGeometry = undefined
+}
+
+window.addEventListener('pagehide', clearGeometry)
+window.addEventListener('pageshow', event => {
+  const request = requestedGeometry
+  if (event.persisted && request?.node && request.node === selection.value && request.version === version) {
+    scheduleGeometry = geometry.start({ ...request, node: request.node }, mount)
+  }
+})
 let lastProbe: (Gesture & { sequence: number }) | undefined
 let active: (Gesture & { pointer: number; node: string; start: Point; moved: boolean }) | undefined
 type Inline = {
@@ -80,12 +98,23 @@ window.addEventListener('message', async event => {
       version = message.version
       selection.value = typeof message.selection === 'string' ? message.selection : null
       const applied = version
+      if (requestedGeometry?.version !== version || requestedGeometry.node !== selection.value) clearGeometry()
       await nextTick()
       if (changed && inline) placeInline(inline, focused)
       projecting = false
+      scheduleGeometry?.()
       if (first) send({ kind: 'initialized' })
       requestAnimationFrame(() => requestAnimationFrame(() => send({ kind: 'paint', version: applied })))
     } catch { /* Invalid snapshots never replace the canvas. */ }
+  }
+  if (message.kind === 'observe-selection' && observation(message, version)
+    && message.request > (requestedGeometry?.request ?? 0)
+    && (message.node === null || message.node === selection.value)) {
+    const { request, node, version } = message
+    requestedGeometry = { request, node, version }
+    clearGeometry()
+    if (node) scheduleGeometry = geometry.start({ request, node, version }, mount)
+    return
   }
   if (message.kind === 'probe' && gesture(message) && message.version === version
     && typeof message.sequence === 'number' && Number.isSafeInteger(message.sequence) && point(message)) {
@@ -185,6 +214,7 @@ function startInline(field: HTMLElement) {
   const edit: Inline = { id: randomUuid(), input, node, name, base, sequence: 0 }
   inline = edit
   placeInline(edit, true)
+  scheduleGeometry?.()
   sendInlineState()
   input.addEventListener('blur', () => { if (!projecting && inline === edit) commitInline() })
   input.addEventListener('keydown', event => {
@@ -210,6 +240,7 @@ function closeInline() {
   edit.input.remove()
   if (edit.field) edit.field.hidden = false
   recovery.hidden = true
+  scheduleGeometry?.()
   send({ kind: 'inline-state', id: edit.id, closed: true })
 }
 

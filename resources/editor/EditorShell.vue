@@ -7,6 +7,7 @@ import { createDraftApi, useDraft } from './persistence'
 import { useEditor } from './session'
 import { gesture, point, record, target } from './bridge'
 import { useDrag } from './use-drag'
+import { useSelectionGeometry } from './use-selection-geometry'
 import DragPreview from './DragPreview.vue'
 import EditorIcon from './ui/EditorIcon.vue'
 import { randomUuid } from '../document/uuid'
@@ -148,13 +149,19 @@ function preserveEditFocus() {
   return active === frame.value || !!active?.closest('[data-rich-text-input], input, textarea, [contenteditable="true"]')
 }
 
+let projected: { version: number; selection: string | null; viewport: Viewport } | undefined
 function snapshot() {
-  if (connected && editor.tree) send({ kind: 'snapshot', version: editor.version, selection: editor.selection, viewport: viewport.value,
-    json: JSON.stringify(editor.tree) })
+  if (!connected || !editor.tree) return
+  projected = { version: editor.version, selection: editor.selection, viewport: viewport.value }
+  send({ kind: 'snapshot', ...projected, json: JSON.stringify(editor.tree) })
+  // Observation requests must follow the matching snapshot on the message channel.
+  geometry.refresh()
 }
 
 function startCanvas() {
   clearTimeout(canvasTimer)
+  geometry.clear()
+  projected = undefined
   connected = false
   channel.value = randomUuid()
   canvasState.value = 'loading'
@@ -169,6 +176,28 @@ function startCanvas() {
 watch(() => !!editor.tree, present => { if (present) startCanvas() })
 watch(() => editor.version, () => drag.clear())
 watch([() => editor.version, () => editor.selection, viewport], snapshot, { flush: 'post' })
+
+const geometry = useSelectionGeometry(() => ({
+  frame: frame.value,
+  workspace: workspace.value,
+  node: contextStage.value && canvasState.value === 'ready'
+    && projected?.version === editor.version && projected.selection === editor.selection && projected.viewport === viewport.value
+    ? editor.selection : null,
+  version: editor.version,
+  viewport: viewport.value,
+}), send)
+defineExpose({ selectionGeometry: geometry.anchor })
+
+watch([theme, panel, viewport, width, height, scale, canvasState, frame, () => editor.version, () => editor.selection],
+  geometry.refresh, { flush: 'post' })
+
+let loadedFrame: HTMLIFrameElement | null = null
+function canvasLoaded(event: Event) {
+  const loaded = frame.value
+  if (!loaded || event.currentTarget !== loaded) return
+  if (loadedFrame === loaded) startCanvas()
+  else loadedFrame = loaded
+}
 watch(() => pending.value || inlineDirty.value || flushing.value, waiting => {
   if (waiting) window.addEventListener('beforeunload', warn)
   else window.removeEventListener('beforeunload', warn)
@@ -274,6 +303,10 @@ function receive(event: MessageEvent<unknown>) {
     return
   }
   if (data.version !== editor.version) return
+  if (data.kind === 'selection-geometry') {
+    geometry.receive(data)
+    return
+  }
   if (data.kind === 'paint') drag.painted(editor.version)
   if (data.kind === 'select' && (data.node === null || typeof data.node === 'string')) {
     if (tray.value && !drag.interacting.value) closeTray()
@@ -555,6 +588,7 @@ function measureWorkspace() {
   workspaceWidth.value = Math.max(1, element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
   const inset = parseFloat(style.getPropertyValue('--pa-workspace-height-inset')) || 76
   height.value = Math.max(320, element.clientHeight - inset)
+  geometry.refresh()
 }
 
 let observer: ResizeObserver | undefined
@@ -667,7 +701,7 @@ onUnmounted(() => {
             <button type="button" @click="startCanvas()">Retry canvas</button>
           </div>
           <div v-if="canvasState === 'loading'" class="canvas-state" aria-busy="true">Loading canvas…</div>
-          <iframe v-if="canvasState !== 'error'" :key="channel" ref="frame" title="Page canvas" sandbox="allow-scripts" referrerpolicy="no-referrer" :class="{ 'canvas-starting': canvasState === 'loading' }" :src="`${canvas}#${channel}`"
+          <iframe v-if="canvasState !== 'error'" :key="channel" ref="frame" title="Page canvas" sandbox="allow-scripts" referrerpolicy="no-referrer" @load="canvasLoaded" :class="{ 'canvas-starting': canvasState === 'loading' }" :src="`${canvas}#${channel}`"
             :style="{ width: `${width}px`, height: `${height / scale}px`, transform: `scale(${scale})` }"></iframe>
         </div>
         <div v-else-if="phase === 'loading'" class="loading" aria-label="Loading draft" aria-busy="true"><span></span><span></span><span></span></div>
