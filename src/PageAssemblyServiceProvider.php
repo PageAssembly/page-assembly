@@ -31,6 +31,7 @@ final class PageAssemblyServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
+        $this->loadViewsFrom(__DIR__.'/../resources/views', 'pageassembly');
         $this->publishes([__DIR__.'/../config/pageassembly.php' => config_path('pageassembly.php')], 'pageassembly-config');
 
         if (Gate::getPolicyFor(Document::class) === null) {
@@ -47,10 +48,6 @@ final class PageAssemblyServiceProvider extends ServiceProvider
 
             return Limit::perMinute(config()->integer('pageassembly.api.requests_per_minute'))->by($key);
         });
-
-        if (config()->boolean('pageassembly.editor.enabled')) {
-            $this->loadViewsFrom(__DIR__.'/../resources/views', 'pageassembly');
-        }
 
         if (! $this->app->routesAreCached()) {
             DocumentRoutes::register();

@@ -88,3 +88,9 @@ Links use HTTP(S), same-site paths starting with one slash, or fragments. The ca
 
 The schema upgrade converts the v1 segments into a paragraph with marked text and preserves their order, whitespace and content. Historical revisions stay as stored.
 Saving or restoring writes a v2 revision. The editor bundle includes the [third-party license notices](resources/editor-dist/LICENSES.md).
+
+## Blade rendering
+
+Community renders the five built-in widgets from a selected canonical snapshot even when its editor and document API are disabled. The fragment includes scoped responsive and state styles compiled in PHP. Structured rich text uses fixed elements and validated links. Unknown widgets show a generic placeholder and their supported descendants still render.
+
+The internal M05.01 renderer accepts a context with an optional stylesheet nonce and a map of host-authorized image URLs by asset UUID. It returns HTML and the resolved image dependencies used in that render. Missing or invalid references fall back to escaped alt text when present. The host owns snapshot selection and authorization. The stable host-facing integration belongs to M05.05.

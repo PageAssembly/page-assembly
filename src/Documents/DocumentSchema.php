@@ -79,6 +79,17 @@ final class DocumentSchema
         $this->checkBreakpoints($settings);
     }
 
+    public function isSafeUrl(string $url): bool
+    {
+        try {
+            $this->validate($url, $this->schema['$defs']['safeUrl'], '');
+        } catch (InvalidDocument) {
+            return false;
+        }
+
+        return true;
+    }
+
     private function checkBreakpoints(stdClass $settings): void
     {
         $breakpoints = $settings->breakpoints ?? null;
