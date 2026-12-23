@@ -7,6 +7,7 @@ import { gridTarget, scrollSpeed, zone, type Layout, type Point } from './drag'
 import { gesture, point, record, target, type Gesture } from './bridge'
 import { observation, type Observation } from './selection-geometry'
 import { observeCanvasSelection } from './canvas-selection-geometry'
+import { isDecorationPreset } from './canvas-decoration'
 import './canvas.css'
 import { randomUuid } from '../document/uuid'
 
@@ -73,6 +74,10 @@ function probe(position: Point): Target {
 window.addEventListener('message', async event => {
   const message: unknown = event.data
   if (event.source !== window.parent || event.origin !== hostOrigin || !record(message) || message.channel !== channel) return
+  if (message.kind === 'decoration' && isDecorationPreset(message.preset)) {
+    mount.dataset.paDecoration = message.preset
+    return
+  }
   if (message.kind === 'snapshot' && Number.isSafeInteger(message.version) && typeof message.version === 'number'
     && message.version >= version && typeof message.json === 'string'
     && (message.viewport === 'desktop' || message.viewport === 'tablet' || message.viewport === 'mobile')) {

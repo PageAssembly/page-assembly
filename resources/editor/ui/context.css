@@ -115,8 +115,9 @@
 [data-pa-editor-theme="context"] .workspace {
   grid-area: auto;
   padding: 4px 12px 14px;
-  --pa-workspace-height-inset: 44;
+  --pa-workspace-height-inset: 62;
 }
+[data-pa-editor-theme="context"] .canvas-meta { margin-bottom: 26px; }
 [data-pa-editor-theme="context"] .navigator { grid-area: 4 / 1; }
 [data-pa-editor-theme="context"] .navigator :is(.layers-section, .widget-palette) { margin: 0; padding: 0; border: 0; }
 [data-pa-editor-theme="context"] [data-tray="insert"] .widget-palette h2 { display: none; }

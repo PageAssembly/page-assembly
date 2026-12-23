@@ -14,10 +14,12 @@ const toolbarHeight = 40
 const gap = 4
 
 function toolbarPosition(anchor: Edges, bounds: Edges) {
-  const left = Math.max(bounds.left + gap, Math.min(anchor.left, bounds.right - toolbarWidth - gap))
   const above = anchor.top - toolbarHeight - gap
   const below = anchor.bottom + gap
-  const top = above >= bounds.top + gap ? above : below
+  const fitsAbove = above >= bounds.top + gap
+  const top = fitsAbove ? above : below
+  // Keep the text-side of nearby rows reachable when the toolbar overlaps a row.
+  const left = Math.max(bounds.left + gap, Math.min(anchor.right - toolbarWidth, bounds.right - toolbarWidth - gap))
   if (left + toolbarWidth + gap > bounds.right || top + toolbarHeight + gap > bounds.bottom) return null
   return { left: `${left}px`, top: `${top}px` }
 }
@@ -43,7 +45,9 @@ export function useSelectionGeometry(source: () => Source, send: (message: Recor
     anchor.value = sample?.rect && frame && bounds && getComputedStyle(frame).visibility === 'visible'
       ? translateGeometry(sample.rect, frame.getBoundingClientRect(), frame.clientWidth, bounds, viewport)
       : null
-    const visibleWorkspace = bounds && clip(bounds, viewport)
+    // The caption scrolls with the sheet. Use the gutter below it when it is visible.
+    const caption = workspace?.querySelector('.canvas-meta')?.getBoundingClientRect()
+    const visibleWorkspace = bounds && clip({ ...bounds, top: Math.max(bounds.top, caption?.bottom ?? bounds.top) }, viewport)
     position.value = anchor.value && visibleWorkspace ? toolbarPosition(anchor.value, visibleWorkspace) : null
   }
 

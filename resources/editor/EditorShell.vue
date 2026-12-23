@@ -12,6 +12,7 @@ import DragPreview from './DragPreview.vue'
 import EditorIcon from './ui/EditorIcon.vue'
 import { randomUuid } from '../document/uuid'
 import { breakpoints } from '../document/styles'
+import { decorationPreset } from './canvas-decoration'
 import type { ColorScheme, EditorAppearance, ThemeId } from './appearance'
 import EditorAppearanceControl from './regions/EditorAppearanceControl.vue'
 import ZoomControl from './regions/ZoomControl.vue'
@@ -35,7 +36,7 @@ const flushing = ref(false)
 const draft = useDraft(createDraftApi(props.api, props.csrf, props.documentId), storeToRefs(editor).tree, editor.load, 1200,
   computed(() => inlineDirty.value || flushing.value))
 const { phase, dirty, pending, error, base } = draft
-let inlineId: string | undefined
+const inlineId = ref<string>()
 let saveRequest: { id: string; timer: ReturnType<typeof setTimeout>; action: () => void } | undefined
 const frame = ref<HTMLIFrameElement | null>(null)
 const navigator = ref<HTMLElement | null>(null)
@@ -158,6 +159,11 @@ function snapshot() {
   geometry.refresh()
 }
 
+function sendDecoration() {
+  if (connected) send({ kind: 'decoration', preset: decorationPreset(theme.value) })
+}
+watch(theme, sendDecoration)
+
 function startCanvas() {
   clearTimeout(canvasTimer)
   geometry.clear()
@@ -166,6 +172,7 @@ function startCanvas() {
   channel.value = randomUuid()
   canvasState.value = 'loading'
   canvasComposing.value = false
+  inlineId.value = undefined
   canvasTimer = setTimeout(() => {
     connected = false
     drag.clear()
@@ -187,7 +194,8 @@ const geometry = useSelectionGeometry(() => ({
   viewport: viewport.value,
 }), send)
 defineExpose({ selectionGeometry: geometry.anchor })
-const selectionPosition = computed(() => drag.interacting.value || tray.value || context.value ? null : geometry.position.value)
+const selectionActionsHidden = computed(() => !!inlineId.value || flushing.value || drag.interacting.value)
+const selectionPosition = computed(() => tray.value || context.value ? null : geometry.position.value)
 const selectionActions = [
   { icon: 'duplicate', label: 'Duplicate', run: duplicate },
   { icon: 'copy', label: 'Copy', run: copy },
@@ -196,6 +204,7 @@ const selectionActions = [
 ] as const
 
 function runSelectionAction(action: typeof selectionActions[number]) {
+  if (selectionActionsHidden.value) return
   const focused = document.activeElement?.closest('.context-selection-actions')
   action.run()
   if (focused && !selected.value) {
@@ -236,7 +245,7 @@ function requestSave(action: () => void = () => void draft.save()) {
 }
 
 function commitInline(value: unknown): boolean {
-  if (!record(value) || typeof value.id !== 'string' || value.id !== inlineId
+  if (!record(value) || typeof value.id !== 'string' || value.id !== inlineId.value
     || typeof value.node !== 'string' || (value.field !== 'text' && value.field !== 'label')
     || typeof value.base !== 'string' || value.base.length > 16384
     || typeof value.sequence !== 'number' || !Number.isSafeInteger(value.sequence)) return false
@@ -275,6 +284,7 @@ function receive(event: MessageEvent<unknown>) {
   if (data.kind === 'ready' && canvasState.value === 'loading') {
     connected = true
     snapshot()
+    sendDecoration()
     return
   }
   if (data.kind === 'initialized' && connected && canvasState.value === 'loading') {
@@ -284,13 +294,13 @@ function receive(event: MessageEvent<unknown>) {
   }
   if (canvasState.value !== 'ready' || !editor.tree) return
   if (data.kind === 'inline-state' && typeof data.id === 'string' && data.id.length <= 64) {
-    if (data.closed === true && data.id === inlineId) {
-      inlineId = undefined
+    if (data.closed === true && data.id === inlineId.value) {
+      inlineId.value = undefined
       inlineDirty.value = false
       canvasComposing.value = false
       inlineError.value = ''
     } else if (typeof data.dirty === 'boolean') {
-      inlineId = data.id
+      inlineId.value = data.id
       inlineDirty.value = data.dirty
       canvasComposing.value = data.composing === true
     }
@@ -700,7 +710,7 @@ onUnmounted(() => {
           :aria-expanded="tray === 'insert'" @click="openPalette"><EditorIcon name="plus" />Insert</button>
         <ZoomControl v-model="zoom" />
         <div v-if="selected" class="context-selection-slot">
-          <div class="context-selection-actions" role="group" aria-label="Selection actions"
+          <div v-show="!selectionActionsHidden" class="context-selection-actions" role="group" aria-label="Selection actions"
             :data-anchored="!!selectionPosition" :style="selectionPosition || undefined">
             <button v-for="action in selectionActions" :key="action.icon" type="button" class="pa-icon-button"
               :class="{ 'pa-button-danger': action.icon === 'delete' }" :aria-label="action.label" :title="action.label"
