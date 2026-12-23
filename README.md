@@ -94,3 +94,9 @@ Saving or restoring writes a v2 revision. The editor bundle includes the [third-
 Community renders the five built-in widgets from a selected canonical snapshot even when its editor and document API are disabled. The fragment includes scoped responsive and state styles compiled in PHP. Structured rich text uses fixed elements and validated links. Unknown widgets show a generic placeholder and their supported descendants still render.
 
 The internal M05.01 renderer accepts a context with an optional stylesheet nonce and a map of host-authorized image URLs by asset UUID. It returns HTML and the resolved image dependencies used in that render. Missing or invalid references fall back to escaped alt text when present. The host owns snapshot selection and authorization. The stable host-facing integration belongs to M05.05.
+
+## Authenticated draft preview
+
+With the editor and API enabled, select **Preview** in the shared toolbar to view the saved draft at desktop, tablet or mobile width. Local edits stay in the editor. Autosave pauses during preview and resumes when it closes. An already-issued save can finish while preview opens.
+
+The editor uses `GET {prefix}/documents/{document}/preview` with its existing authenticated session. The route runs the configured middleware and checks the same document scope and view policy as draft reads. It renders the draft in a sandboxed iframe and sends private, no-store and noindex headers. Preview is available in standalone Community and the optional Filament host.

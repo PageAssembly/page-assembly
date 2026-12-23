@@ -45,6 +45,7 @@ type Inline = {
 }
 let inline: Inline | undefined
 let projecting = false
+let previewHold: { request: string; focused: Inline | undefined } | undefined
 const recovery = document.createElement('section')
 recovery.className = 'inline-recovery'
 recovery.hidden = true
@@ -74,6 +75,20 @@ function probe(position: Point): Target {
 window.addEventListener('message', async event => {
   const message: unknown = event.data
   if (event.source !== window.parent || event.origin !== hostOrigin || !record(message) || message.channel !== channel) return
+  if ((message.kind === 'preview-hold' || message.kind === 'preview-release') && Object.keys(message).length === 3
+    && typeof message.request === 'string' && message.request.length === 36) {
+    if (message.kind === 'preview-hold') {
+      if (!inlineComposing) {
+        previewHold = { request: message.request, focused: document.activeElement === inline?.input ? inline : undefined }
+      }
+      send({ kind: 'preview-held', request: message.request, held: !inlineComposing })
+    } else if (previewHold?.request === message.request) {
+      const { focused } = previewHold
+      previewHold = undefined
+      if (focused && focused === inline) placeInline(focused, true)
+    }
+    return
+  }
   if (message.kind === 'decoration' && isDecorationPreset(message.preset)) {
     mount.dataset.paDecoration = message.preset
     return
@@ -213,7 +228,7 @@ function startInline(field: HTMLElement) {
   inline = edit
   placeInline(edit, true)
   sendInlineState()
-  input.addEventListener('blur', () => { if (!projecting && inline === edit) commitInline() })
+  input.addEventListener('blur', () => { if (!projecting && !previewHold && inline === edit) commitInline() })
   input.addEventListener('keydown', event => {
     if (!(event instanceof KeyboardEvent) || event.isComposing) return
     const save = event.key.toLowerCase() === 's' && (event.ctrlKey || event.metaKey)

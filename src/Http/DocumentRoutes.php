@@ -11,9 +11,17 @@ final class DocumentRoutes
     public static function register(): void
     {
         $uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}';
+        $middleware = config()->array('pageassembly.api.middleware');
+        if (config()->boolean('pageassembly.editor.enabled')) {
+            Route::get(trim(config()->string('pageassembly.api.prefix'), '/').'/documents/{document}/preview', [DocumentController::class, 'preview'])
+                ->where('document', $uuid)
+                ->middleware([DraftPreviewHeaders::class, ...$middleware])
+                ->name('pageassembly.v1.documents.preview');
+        }
+
         Route::prefix(config()->string('pageassembly.api.prefix'))
             ->name('pageassembly.v1.')
-            ->middleware(config()->array('pageassembly.api.middleware'))
+            ->middleware($middleware)
             ->where(['document' => $uuid, 'revision' => $uuid])
             ->controller(DocumentController::class)
             ->group(function (): void {

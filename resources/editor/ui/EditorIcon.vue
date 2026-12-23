@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const paths = {
   mark: 'M2 2h12v12H2zM7 2v12',
+  preview: 'M1 8q7-9 14 0-7 9-14 0zM10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0z',
   more: 'M3 8h.1m4.9 0h.1m4.9 0h.1',
   desktop: 'M2 3h12v8H2zM8 11v3m-3 0h6',
   tablet: 'M4 2h8v12H4zM7 12h2',

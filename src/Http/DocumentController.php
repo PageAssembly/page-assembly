@@ -20,6 +20,9 @@ use PageAssembly\PageAssembly\Documents\DocumentScope;
 use PageAssembly\PageAssembly\Documents\InvalidDocument;
 use PageAssembly\PageAssembly\Documents\ScopeResolver;
 use PageAssembly\PageAssembly\Documents\StaleDocument;
+use PageAssembly\PageAssembly\Rendering\BladeRenderer;
+use PageAssembly\PageAssembly\Rendering\RenderContext;
+use PageAssembly\PageAssembly\Styles\StyleCompiler;
 use PageAssembly\PageAssembly\Styles\StyleDefaults;
 use stdClass;
 
@@ -68,6 +71,20 @@ final readonly class DocumentController
             'Referrer-Policy' => 'no-referrer',
             'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    public function preview(Request $request, string $document, BladeRenderer $renderer, StyleCompiler $styles): Response
+    {
+        $scope = $this->scope($request);
+        $model = $this->authorized($scope, $document, 'view');
+        $draft = $this->documents->readSnapshot($this->documents->draft($scope, $model));
+        $nonce = base64_encode(random_bytes(18));
+
+        return response()->view('pageassembly::preview', [
+            'html' => $renderer->render($draft, new RenderContext(styleNonce: $nonce))->html,
+            'nonce' => $nonce,
+            'breakpoints' => $styles->breakpointWidths($draft, StyleDefaults::configured($this->schema)),
+        ])->header('Content-Security-Policy', DraftPreviewHeaders::policy($nonce));
     }
 
     public function create(Request $request): JsonResponse

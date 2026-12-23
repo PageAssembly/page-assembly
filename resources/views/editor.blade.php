@@ -11,6 +11,7 @@
 <body>
     <div id="pageassembly-editor" data-document="{{ $document }}"
          data-api="{{ route('pageassembly.v1.documents.show', ['document' => $document], false) }}"
+         data-preview="{{ route('pageassembly.v1.documents.preview', ['document' => $document], false) }}"
          data-style-defaults="{{ json_encode($styleDefaults, JSON_THROW_ON_ERROR) }}"
          data-preference-scope="{{ $appearance['scope'] }}"
          data-controls="{{ json_encode($controls, JSON_THROW_ON_ERROR) }}"

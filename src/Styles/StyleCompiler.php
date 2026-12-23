@@ -29,18 +29,26 @@ final readonly class StyleCompiler
         foreach ($this->manifest['tokens'] as $group => $builtIn) {
             $design[$group] = array_replace($builtIn, (array) ($defaults->tokens->{$group} ?? []), (array) ($tree->settings->tokens->{$group} ?? []));
         }
-        $limits = $tree->settings->breakpoints ?? $defaults->breakpoints ?? (object) $this->manifest['breakpoints'];
+        $limits = $this->breakpointWidths($tree, $defaults);
         $css = '';
         foreach ($this->manifest['states'] as $state) {
             foreach ($this->manifest['viewports'] as $viewport) {
                 $rules = $this->rules($tree->elements, $scope, $viewport, $state, $design);
                 $css .= $rules !== '' && $viewport !== 'desktop'
-                    ? '@media(max-width:'.$limits->{$viewport}.'px){'.$rules.'}'
+                    ? '@media(max-width:'.$limits[$viewport].'px){'.$rules.'}'
                     : $rules;
             }
         }
 
         return $css;
+    }
+
+    /** @return array{tablet: int, mobile: int} */
+    public function breakpointWidths(CanonicalDocument $document, stdClass $defaults): array
+    {
+        $limits = $document->settings->breakpoints ?? $defaults->breakpoints ?? (object) $this->manifest['breakpoints'];
+
+        return ['tablet' => $limits->tablet, 'mobile' => $limits->mobile];
     }
 
     /**

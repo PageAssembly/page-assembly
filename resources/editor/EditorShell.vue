@@ -16,13 +16,14 @@ import type { ColorScheme, EditorAppearance, ThemeId } from './appearance'
 import EditorAppearanceControl from './regions/EditorAppearanceControl.vue'
 import ZoomControl from './regions/ZoomControl.vue'
 import DocumentActions from './regions/DocumentActions.vue'
+import DraftPreview from './regions/DraftPreview.vue'
 import EditorInspector from './regions/EditorInspector.vue'
 import EditorLayers from './regions/EditorLayers.vue'
 import ViewportControls from './regions/ViewportControls.vue'
 import WidgetPalette from './regions/WidgetPalette.vue'
 import type { Metadata, Tab } from './controls/types'
 
-const props = defineProps<{ api: string; canvas: string; csrf: string; documentId: string; controls: Metadata; styleDefaults: Document['settings']; appearance: EditorAppearance }>()
+const props = defineProps<{ api: string; canvas: string; preview: string; csrf: string; documentId: string; controls: Metadata; styleDefaults: Document['settings']; appearance: EditorAppearance }>()
 const editor = useEditor()
 const { appearance } = props
 const { theme, scheme, layout, themeOverride, schemeOverride } = appearance
@@ -32,8 +33,12 @@ const canvasComposing = ref(false)
 const inlineDirty = ref(false)
 const inlineError = ref('')
 const flushing = ref(false)
+const previewSession = shallowRef<{ id: string; focus: HTMLElement; canvas: boolean }>()
+const previewOpen = ref(false)
+const previewError = ref('')
+let previewTimer: ReturnType<typeof setTimeout> | undefined
 const draft = useDraft(createDraftApi(props.api, props.csrf, props.documentId), storeToRefs(editor).tree, editor.load, 1200,
-  computed(() => inlineDirty.value || flushing.value))
+  computed(() => inlineDirty.value || flushing.value || !!previewSession.value))
 const { phase, dirty, pending, error, base } = draft
 const inlineId = ref<string>()
 let saveRequest: { id: string; timer: ReturnType<typeof setTimeout>; action: () => void } | undefined
@@ -115,6 +120,7 @@ const drag = useDrag(editor, () => ({
 }), send)
 const { hint } = drag
 const appearanceBusy = computed(() => drag.interacting.value || hostComposing.value || canvasComposing.value)
+const canPreview = computed(() => !!base.value && !flushing.value && !appearanceBusy.value && !previewSession.value)
 const queuedTheme = shallowRef<ThemeId | null>()
 const queuedScheme = shallowRef<ColorScheme | null>()
 const navigatorOrder = computed(() => layout.value.navigator === 'layers-first' || contextStage.value
@@ -147,6 +153,36 @@ watch(appearanceBusy, busy => {
 function preserveEditFocus() {
   const active = document.activeElement
   return active === frame.value || !!active?.closest('[data-rich-text-input], input, textarea, [contenteditable="true"]')
+}
+
+function openPreview(event: MouseEvent) {
+  if (!canPreview.value || !(event.currentTarget instanceof HTMLElement)) return
+  previewError.value = ''
+  const active = document.activeElement
+  const focus = preserveEditFocus() && active instanceof HTMLElement ? active : event.currentTarget
+  const session = { id: randomUuid(), focus, canvas: focus === frame.value && canvasState.value === 'ready' }
+  previewSession.value = session
+  if (session.canvas) {
+    // Hold blur commits before the modal takes focus from the inline editor.
+    send({ kind: 'preview-hold', request: session.id })
+    previewTimer = setTimeout(() => {
+      previewError.value = 'The canvas did not confirm the preview. Try Preview again.'
+      void closePreview()
+    }, 3000)
+  } else {
+    previewOpen.value = true
+  }
+}
+
+async function closePreview() {
+  const session = previewSession.value
+  if (!session) return
+  clearTimeout(previewTimer)
+  previewOpen.value = false
+  previewSession.value = undefined
+  await nextTick()
+  session.focus.focus({ preventScroll: true })
+  if (session.canvas) send({ kind: 'preview-release', request: session.id })
 }
 
 let projected: { version: number; selection: string | null; viewport: Viewport } | undefined
@@ -227,7 +263,7 @@ watch(() => pending.value || inlineDirty.value || flushing.value, waiting => {
 }, { flush: 'sync' })
 
 function requestSave(action: () => void = () => void draft.save()) {
-  if (saveRequest || !base.value) return
+  if (saveRequest || !base.value || previewSession.value) return
   if (canvasState.value !== 'ready') {
     action()
     return
@@ -280,6 +316,18 @@ function warn(event: BeforeUnloadEvent) {
 function receive(event: MessageEvent<unknown>) {
   const data = event.data
   if (event.source !== frame.value?.contentWindow || event.origin !== 'null' || !record(data) || data.channel !== channel.value) return
+  if (data.kind === 'preview-held') {
+    if (previewSession.value?.canvas && !previewOpen.value && data.request === previewSession.value.id
+      && typeof data.held === 'boolean' && Object.keys(data).length === 4) {
+      clearTimeout(previewTimer)
+      if (data.held) previewOpen.value = true
+      else {
+        previewError.value = 'Finish composing text before opening the preview.'
+        void closePreview()
+      }
+    }
+    return
+  }
   if (data.kind === 'ready' && canvasState.value === 'loading') {
     connected = true
     snapshot()
@@ -588,7 +636,7 @@ function shortcut(key: string, control: boolean, alt: boolean, shift: boolean) {
 }
 
 function keydown(event: KeyboardEvent) {
-  if (event.isComposing) return
+  if (event.isComposing || previewSession.value) return
   if (event.target instanceof HTMLElement && event.target.closest('[data-rich-text-input]')) {
     if ((event.ctrlKey || event.metaKey) && ['s', 'z', 'y'].includes(event.key.toLowerCase())
       && shortcut(event.key, true, false, event.shiftKey)) event.preventDefault()
@@ -631,6 +679,7 @@ onUnmounted(() => {
   window.removeEventListener('beforeunload', warn)
   clearTimeout(canvasTimer)
   clearTimeout(saveRequest?.timer)
+  clearTimeout(previewTimer)
   observer?.disconnect()
   drag.clear()
   draft.stop()
@@ -657,14 +706,14 @@ onUnmounted(() => {
       </div>
       <DocumentActions :status="status" :phase="phase" :inline-dirty="inlineDirty"
         :can-undo="!!editor.undoSteps.length" :can-redo="!!editor.redoSteps.length"
-        :can-save="canSave"
-        @undo="editor.undo()" @redo="editor.redo()" @save="requestSave()">
+        :can-save="canSave" :can-preview="canPreview" :preserve-focus="preserveEditFocus"
+        @undo="editor.undo()" @redo="editor.redo()" @save="requestSave()" @preview="openPreview">
         <EditorAppearanceControl :theme="theme" :scheme="scheme" :theme-overridden="themeOverride !== null"
           :scheme-overridden="schemeOverride !== null" :preserve-focus="preserveEditFocus"
           @theme="setAppearanceTheme" @scheme="setAppearanceScheme" />
       </DocumentActions>
     </header>
-    <div v-if="phase === 'error' || phase === 'conflict' || inlineError || editor.error" class="notice" role="alert"
+    <div v-if="phase === 'error' || phase === 'conflict' || inlineError || editor.error || previewError" class="notice" role="alert"
       :data-tone="phase === 'conflict' || phase === 'error' ? 'warning' : 'error'">
       <template v-if="phase === 'conflict'">
         <div class="notice-message"><EditorIcon name="warning" /><div><strong>Another editor saved a newer draft.</strong>
@@ -676,8 +725,9 @@ onUnmounted(() => {
         <div class="notice-message"><EditorIcon name="warning" /><div><strong>{{ status }}.</strong><p>{{ error }}</p></div></div>
         <button type="button" @click="base ? requestSave() : draft.open()">{{ base ? 'Retry save' : 'Retry loading' }}</button>
       </template>
-      <template v-else><span class="notice-message"><EditorIcon name="warning" />{{ inlineError || editor.error }}</span></template>
+      <template v-else><span class="notice-message"><EditorIcon name="warning" />{{ inlineError || editor.error || previewError }}</span></template>
       <p v-if="inlineError && (phase === 'error' || phase === 'conflict')">{{ inlineError }}</p>
+      <p v-if="previewError && (phase === 'error' || phase === 'conflict' || inlineError || editor.error)">{{ previewError }}</p>
     </div>
     <nav class="panel-tabs" aria-label="Editor panels">
       <button v-for="tab in (['layers', 'canvas', 'inspector'] as const)" :key="tab" type="button"
@@ -765,6 +815,7 @@ onUnmounted(() => {
     </footer>
     <div class="sr-only" aria-live="polite">{{ feedback }}</div>
     <DragPreview :state="drag.preview" :target="hint?.target" />
+    <DraftPreview v-if="previewOpen" :url="preview" :initial-viewport="viewport" @close="closePreview" />
     <div v-if="context" ref="menu" class="context" role="group" aria-label="Layer actions"
       :style="{ left: `${context.x}px`, top: `${context.y}px` }" @click.stop @keydown.tab="tabFromContext">
       <button type="button" @click="layerAction(duplicate, true)">Duplicate</button>
