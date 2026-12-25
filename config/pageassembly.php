@@ -4,6 +4,7 @@ return [
     'tables' => [
         'documents' => 'pa_documents',
         'revisions' => 'pa_revisions',
+        'publications' => 'pa_publications',
     ],
     'tenancy' => false,
     'styles' => [

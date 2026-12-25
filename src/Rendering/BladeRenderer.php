@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace PageAssembly\PageAssembly\Rendering;
 
 use Illuminate\Contracts\View\Factory;
-use Illuminate\Support\HtmlString;
+use LogicException;
 use PageAssembly\PageAssembly\Documents\CanonicalDocument;
 use PageAssembly\PageAssembly\Documents\DocumentSchema;
 use PageAssembly\PageAssembly\Styles\StyleCompiler;
@@ -14,6 +14,8 @@ use PageAssembly\PageAssembly\Styles\StyleDefaults;
 /** @internal Used to project an already selected snapshot. */
 final readonly class BladeRenderer
 {
+    public const int VERSION = 1;
+
     public function __construct(
         private Factory $views,
         private DocumentSchema $schema,
@@ -25,14 +27,23 @@ final readonly class BladeRenderer
     {
         $tree = $this->schema->normalize($document);
         $assets = new AssetDependencies($context, $this->schema);
-        $html = $this->views->make('pageassembly::render.document', [
+        $defaults = StyleDefaults::configured($this->schema);
+        $baseCss = file_get_contents(dirname(__DIR__, 2).'/resources/document/render.css');
+        if ($baseCss === false) {
+            throw new LogicException('The PageAssembly base stylesheet is unavailable.');
+        }
+        $markup = $this->views->make('pageassembly::render.document', [
             'document' => $tree,
-            'css' => $this->styles->compile($tree, StyleDefaults::configured($this->schema)),
-            'nonce' => $context->styleNonce,
             'assets' => $assets,
             'richText' => $this->richText,
         ])->render();
 
-        return new RenderedDocument(new HtmlString($html), $assets->images());
+        return new RenderedDocument(
+            $markup,
+            $baseCss.$this->styles->compile($tree, $defaults),
+            $this->styles->effectiveDesign($tree, $defaults),
+            $assets->images(),
+            $context->styleNonce,
+        );
     }
 }

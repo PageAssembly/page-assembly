@@ -11,11 +11,17 @@ use Illuminate\Pagination\CursorPaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use LogicException;
+use PageAssembly\PageAssembly\Rendering\BladeRenderer;
+use PageAssembly\PageAssembly\Rendering\RenderContext;
 use stdClass;
 
 final readonly class DocumentRepository
 {
-    public function __construct(private DocumentSchema $schema, private SchemaMigrator $migrator) {}
+    public function __construct(
+        private DocumentSchema $schema,
+        private SchemaMigrator $migrator,
+        private BladeRenderer $renderer,
+    ) {}
 
     /** @return CursorPaginator<int, Document> */
     public function listDocuments(DocumentScope $scope): CursorPaginator
@@ -126,6 +132,109 @@ final readonly class DocumentRepository
     public function restore(DocumentScope $scope, string $id, int $version, string $revision): Document
     {
         return $this->save($scope, $id, $version, $this->readSnapshot($this->revision($scope, $id, $revision)));
+    }
+
+    /** @param array<string, string> $imageUrls Stable, public image URLs already authorized by the host. */
+    public function publish(DocumentScope $scope, string $id, int $version, string $revisionId, array $imageUrls = []): Document
+    {
+        $current = $this->atVersion($scope, $id, $version);
+        if ($current->published_artifact_id !== null && $current->published_revision_id === $revisionId) {
+            return $current;
+        }
+
+        $revision = $this->revision($scope, $id, $revisionId);
+        $snapshot = $this->readSnapshot($revision);
+        $this->schema->assertPublishable($snapshot->elements);
+        $rendered = $this->renderer->render($snapshot, new RenderContext(imageUrls: $imageUrls));
+
+        return DB::transaction(function () use ($scope, $id, $version, $revision, $rendered): Document {
+            $document = $this->claim($scope, $id, $version);
+            $artifact = new PublicationArtifact;
+            $artifact->id = (string) Str::uuid();
+            $artifact->document_id = $id;
+            $artifact->revision_id = $revision->id;
+            $artifact->revision_checksum = $revision->checksum;
+            $artifact->renderer_version = BladeRenderer::VERSION;
+            $artifact->locale = $document->locale;
+            $artifact->html = $rendered->markup;
+            $artifact->css = $rendered->css;
+            $artifact->design_settings = $rendered->design;
+            $artifact->asset_dependencies = $rendered->images;
+            $artifact->author_id = $scope->author;
+            if (! $artifact->save()) {
+                throw new LogicException('Publication artifact write cancelled.');
+            }
+
+            return $this->activate($document, $artifact, $document->published_artifact_id ?? $document->previous_artifact_id);
+        }, attempts: 3);
+    }
+
+    public function unpublish(DocumentScope $scope, string $id, int $version): Document
+    {
+        $current = $this->atVersion($scope, $id, $version);
+        if ($current->published_revision_id === null && $current->published_artifact_id === null) {
+            return $current;
+        }
+
+        return DB::transaction(function () use ($scope, $id, $version): Document {
+            $document = $this->claim($scope, $id, $version);
+
+            return $this->activate($document, null, $document->published_artifact_id ?? $document->previous_artifact_id);
+        }, attempts: 3);
+    }
+
+    public function rollbackPublication(DocumentScope $scope, string $id, int $version): Document
+    {
+        return DB::transaction(function () use ($scope, $id, $version): Document {
+            $document = $this->claim($scope, $id, $version);
+            $previous = $document->previous_artifact_id ?? throw new InvalidDocument('/publication', 'no_previous_publication');
+
+            return $this->activate($document, $this->artifact($scope, $id, $previous), $document->published_artifact_id);
+        }, attempts: 3);
+    }
+
+    /** @phpstan-impure Reads the current publication from the database. */
+    public function activePublication(DocumentScope $scope, string $id): ?PublicationArtifact
+    {
+        $document = $this->find($scope, $id);
+        if ($document->published_artifact_id === null) {
+            return null;
+        }
+        $artifact = $this->artifact($scope, $id, $document->published_artifact_id);
+        if ($artifact->revision_id !== $document->published_revision_id) {
+            throw new LogicException('Active publication does not match the published revision.');
+        }
+
+        return $artifact;
+    }
+
+    private function artifact(DocumentScope $scope, string $id, string $artifact): PublicationArtifact
+    {
+        return PublicationArtifact::query()->where('document_id', $id)
+            ->whereIn('document_id', $this->documents($scope)->whereKey($id)->select('id'))
+            ->findOrFail($artifact);
+    }
+
+    private function atVersion(DocumentScope $scope, string $id, int $version): Document
+    {
+        $document = $this->find($scope, $id);
+        if ($document->lock_version !== $version) {
+            throw new StaleDocument;
+        }
+
+        return $document;
+    }
+
+    private function activate(Document $document, ?PublicationArtifact $artifact, ?string $previous): Document
+    {
+        $document->published_revision_id = $artifact?->revision_id;
+        $document->published_artifact_id = $artifact?->id;
+        $document->previous_artifact_id = $previous;
+        if (! $document->save()) {
+            throw new LogicException('Publication pointer write cancelled.');
+        }
+
+        return $document;
     }
 
     public function update(DocumentScope $scope, string $id, int $version, DocumentMetadata $metadata): Document

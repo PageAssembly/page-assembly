@@ -100,3 +100,9 @@ The internal M05.01 renderer accepts a context with an optional stylesheet nonce
 With the editor and API enabled, select **Preview** in the shared toolbar to view the saved draft at desktop, tablet or mobile width. Local edits stay in the editor. Autosave pauses during preview and resumes when it closes. An already-issued save can finish while preview opens.
 
 The editor uses `GET {prefix}/documents/{document}/preview` with its existing authenticated session. The route runs the configured middleware and checks the same document scope and view policy as draft reads. It renders the draft in a sandboxed iframe and sends private, no-store and noindex headers. Preview is available in standalone Community and the optional Filament host.
+
+## Publication lifecycle
+
+Run the Community migrations to add `pa_publications` and the active and previous artifact pointers. The scoped document repository publishes an explicitly selected revision and stores its HTML, CSS, effective design settings, resolved image dependencies and renderer version. The host must authorize the document operation and pass the version that it authorized.
+
+Unpublishing clears the active pointers. Rollback reactivates the previous artifact without rendering again, and installation settings changes affect only newly generated artifacts. Publication stores the fragment and stylesheet separately so the eventual HTTP response can supply its own CSP nonce. Public delivery and caching are later milestones.

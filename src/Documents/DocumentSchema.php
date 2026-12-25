@@ -79,6 +79,24 @@ final class DocumentSchema
         $this->checkBreakpoints($settings);
     }
 
+    /** @param list<stdClass> $nodes Normalized canonical nodes. */
+    public function assertPublishable(array $nodes, string $path = '/elements'): void
+    {
+        foreach ($nodes as $index => $node) {
+            $at = "{$path}/{$index}";
+            if ($this->widget($node) === null) {
+                throw new InvalidDocument("{$at}/type", 'unsupported_widget');
+            }
+            $this->assertPublishable($node->children, "{$at}/children");
+        }
+    }
+
+    /** @return array<string, mixed>|null */
+    private function widget(stdClass $node): ?array
+    {
+        return $this->schema['x-pageassembly']['widgets'][$node->type][$node->widget_version] ?? null;
+    }
+
     public function isSafeUrl(string $url): bool
     {
         try {
@@ -189,7 +207,7 @@ final class DocumentSchema
             }
             $ids[$id] = true;
 
-            $widget = $this->schema['x-pageassembly']['widgets'][$node->type][$node->widget_version] ?? null;
+            $widget = $this->widget($node);
             if ($widget !== null) {
                 if (! $widget['children'] && $node->children !== []) {
                     throw new InvalidDocument("{$at}/children", 'invalid_nesting');

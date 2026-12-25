@@ -25,22 +25,29 @@ final readonly class StyleCompiler
         $this->schema->validateStyleSettings($defaults);
         $tree = $this->schema->normalize($document);
         $scope = '[data-pa-document="'.$tree->documentId.'"]';
-        $design = [];
-        foreach ($this->manifest['tokens'] as $group => $builtIn) {
-            $design[$group] = array_replace($builtIn, (array) ($defaults->tokens->{$group} ?? []), (array) ($tree->settings->tokens->{$group} ?? []));
-        }
-        $limits = $this->breakpointWidths($tree, $defaults);
+        $design = $this->effectiveDesign($tree, $defaults);
         $css = '';
         foreach ($this->manifest['states'] as $state) {
             foreach ($this->manifest['viewports'] as $viewport) {
-                $rules = $this->rules($tree->elements, $scope, $viewport, $state, $design);
+                $rules = $this->rules($tree->elements, $scope, $viewport, $state, $design['tokens']);
                 $css .= $rules !== '' && $viewport !== 'desktop'
-                    ? '@media(max-width:'.$limits[$viewport].'px){'.$rules.'}'
+                    ? '@media(max-width:'.$design['breakpoints'][$viewport].'px){'.$rules.'}'
                     : $rules;
             }
         }
 
         return $css;
+    }
+
+    /** @return array{breakpoints: array{tablet: int, mobile: int}, tokens: array<string, array<string, string>>} */
+    public function effectiveDesign(CanonicalDocument $document, stdClass $defaults): array
+    {
+        $tokens = [];
+        foreach ($this->manifest['tokens'] as $group => $builtIn) {
+            $tokens[$group] = array_replace($builtIn, (array) ($defaults->tokens->{$group} ?? []), (array) ($document->settings->tokens->{$group} ?? []));
+        }
+
+        return ['breakpoints' => $this->breakpointWidths($document, $defaults), 'tokens' => $tokens];
     }
 
     /** @return array{tablet: int, mobile: int} */

@@ -15,6 +15,8 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $locale
  * @property string|null $draft_revision_id
  * @property string|null $published_revision_id
+ * @property string|null $published_artifact_id
+ * @property string|null $previous_artifact_id
  * @property int $lock_version
  */
 final class Document extends Model
