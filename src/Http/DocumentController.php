@@ -12,7 +12,6 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
 use JsonException;
-use PageAssembly\PageAssembly\Controls\Inspector;
 use PageAssembly\PageAssembly\Documents\Document;
 use PageAssembly\PageAssembly\Documents\DocumentMetadata;
 use PageAssembly\PageAssembly\Documents\DocumentRepository;
@@ -25,6 +24,7 @@ use PageAssembly\PageAssembly\Rendering\BladeRenderer;
 use PageAssembly\PageAssembly\Rendering\RenderContext;
 use PageAssembly\PageAssembly\Styles\StyleCompiler;
 use PageAssembly\PageAssembly\Styles\StyleDefaults;
+use PageAssembly\PageAssembly\Widgets\WidgetRegistry;
 use stdClass;
 
 final readonly class DocumentController
@@ -52,7 +52,7 @@ final readonly class DocumentController
         return $this->document($scope, $model);
     }
 
-    public function edit(Request $request, string $document): Response
+    public function edit(Request $request, string $document, WidgetRegistry $widgets): Response
     {
         $scope = $this->scope($request);
         $model = $this->authorized($scope, $document, 'view');
@@ -63,7 +63,7 @@ final readonly class DocumentController
 
         return response()->view('pageassembly::editor', [
             'document' => $model->id,
-            'controls' => (new Inspector)->definitions(),
+            'widgets' => $widgets->editorMetadata(),
             'appearance' => EditorAppearance::configured($actor, $scope),
             'styleDefaults' => StyleDefaults::configured($this->schema),
         ])->withHeaders([

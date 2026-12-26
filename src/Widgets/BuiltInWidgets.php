@@ -2,12 +2,17 @@
 
 declare(strict_types=1);
 
-namespace PageAssembly\PageAssembly\Controls;
+namespace PageAssembly\PageAssembly\Widgets;
 
-final class Inspector
+use PageAssembly\PageAssembly\Controls\Control;
+use PageAssembly\PageAssembly\Controls\Section;
+use PageAssembly\PageAssembly\Controls\Tab;
+
+/** @internal */
+final class BuiltInWidgets
 {
-    /** @return array<string, array<int, list<Tab>>> */
-    public function definitions(): array
+    /** @return iterable<WidgetDefinition> */
+    public static function definitions(): iterable
     {
         $layoutLabels = ['stack' => 'Vertical', 'row' => 'Horizontal', 'grid' => 'Grid'];
         $alignment = new Control('align', 'Alignment', 'select', ['left' => 'Left', 'center' => 'Center', 'right' => 'Right', 'start' => 'Start', 'end' => 'End']);
@@ -70,16 +75,31 @@ final class Inspector
             'image' => [new Control('asset_id', 'Media asset ID', 'media'), new Control('alt', 'Alternative text', 'textarea')],
             'button' => [new Control('label', 'Text', 'textarea', inline: true), new Control('url', 'Link URL', 'url')],
         ];
-        $definitions = [];
-        foreach ($widgets as $type => $controls) {
-            $sections = $type === 'container' ? [$layout, $typography, $appearance] : [$typography, $appearance];
-            $definitions[$type] = [1 => [
-                new Tab('Content', 'props', [new Section('Content', $controls)]),
-                new Tab('Style', 'styles', $sections),
-                $advanced,
-            ]];
+        $schema = json_decode((string) file_get_contents(dirname(__DIR__, 2).'/resources/document/v2.schema.json'), true, flags: JSON_THROW_ON_ERROR);
+        $insertion = ['heading' => ['text' => 'Heading'], 'text' => ['text' => 'Write something here.'], 'button' => ['label' => 'Button']];
+        $paletteOrder = 0;
+        foreach ($widgets as $kind => $controls) {
+            $id = 'pageassembly:'.$kind;
+            $contract = $schema['x-pageassembly']['widgets'][$id][1];
+            yield new WidgetDefinition(
+                id: $id,
+                version: 1,
+                label: $kind,
+                category: 'basic',
+                icon: $kind,
+                acceptsChildren: $contract['children'],
+                props: $contract['props'],
+                defaults: $contract['defaults'],
+                controls: [
+                    new Tab('Content', 'props', [new Section('Content', $controls)]),
+                    new Tab('Style', 'styles', $kind === 'container' ? [$layout, $typography, $appearance] : [$typography, $appearance]),
+                    $advanced,
+                ],
+                bladeView: $kind === 'container' ? null : 'pageassembly::render.widgets.'.$kind,
+                canvas: $kind,
+                insertion: $insertion[$kind] ?? [],
+                paletteOrder: $paletteOrder++,
+            );
         }
-
-        return $definitions;
     }
 }

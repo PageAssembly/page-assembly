@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace PageAssembly\PageAssembly\Documents;
 
 use JsonException;
+use PageAssembly\PageAssembly\Widgets\WidgetDefinition;
+use PageAssembly\PageAssembly\Widgets\WidgetRegistry;
 use stdClass;
 
 final class DocumentSchema
@@ -16,8 +18,10 @@ final class DocumentSchema
     /** @var array<string, mixed> */
     private readonly array $schema;
 
-    public function __construct(private readonly int $version = self::VERSION)
-    {
+    public function __construct(
+        private readonly int $version = self::VERSION,
+        private readonly WidgetRegistry $registry = new WidgetRegistry,
+    ) {
         $path = dirname(__DIR__, 2).'/resources/document/v'.$this->version.'.schema.json';
         $this->schema = json_decode((string) file_get_contents($path), true, flags: JSON_THROW_ON_ERROR);
     }
@@ -84,17 +88,28 @@ final class DocumentSchema
     {
         foreach ($nodes as $index => $node) {
             $at = "{$path}/{$index}";
-            if ($this->widget($node) === null) {
-                throw new InvalidDocument("{$at}/type", 'unsupported_widget');
+            $failure = $this->registry->failure($node->type, $node->widget_version);
+            if ($failure !== null) {
+                $field = $failure === 'unsupported_widget_version' ? 'widget_version' : 'type';
+                throw new InvalidDocument("{$at}/{$field}", $failure);
             }
             $this->assertPublishable($node->children, "{$at}/children");
         }
     }
 
-    /** @return array<string, mixed>|null */
-    private function widget(stdClass $node): ?array
+    /** @internal Check a widget control's binding against the canonical style vocabulary. */
+    public function hasStyleDeclaration(string $key): bool
     {
-        return $this->schema['x-pageassembly']['widgets'][$node->type][$node->widget_version] ?? null;
+        return isset($this->schema['$defs']['declarations']['properties'][$key]);
+    }
+
+    /** @internal Validate registration defaults through the canonical rules. */
+    public function validateWidgetDefaults(WidgetDefinition $widget): void
+    {
+        $props = $this->parse($this->encode((object) $widget->defaults));
+        $insertion = $this->parse($this->encode((object) array_replace($widget->defaults, $widget->insertion)));
+        $this->validate($this->normalizeNumbers($props), $widget->props, '/defaults');
+        $this->validate($this->normalizeNumbers($insertion), $widget->props, '/insertion');
     }
 
     public function isSafeUrl(string $url): bool
@@ -207,25 +222,41 @@ final class DocumentSchema
             }
             $ids[$id] = true;
 
-            $widget = $this->widget($node);
-            if ($widget !== null) {
-                if (! $widget['children'] && $node->children !== []) {
+            $contract = $this->widgetRules($node->type, $node->widget_version);
+            if ($contract !== null) {
+                if (! $contract['children'] && $node->children !== []) {
                     throw new InvalidDocument("{$at}/children", 'invalid_nesting');
                 }
-                $this->validate($node->props, $widget['props'], "{$at}/props");
-                if ($this->version === self::VERSION && $node->type === 'text' && $node->widget_version === 1 && isset($node->props->rich_text)) {
+                foreach ($contract['defaults'] as $key => $default) {
+                    if (! property_exists($node->props, $key)) {
+                        $value = is_scalar($default) || $default === null ? $default : $this->parse($this->encode($default));
+                        $node->props->{$key} = $this->normalizeNumbers($value);
+                    }
+                }
+                $this->validate($node->props, $contract['props'], "{$at}/props");
+                if ($this->version === self::VERSION && $node->type === 'pageassembly:text' && $node->widget_version === 1 && isset($node->props->rich_text)) {
                     $count = $text = 0;
                     $this->validateRichText($node->props->rich_text, "{$at}/props/rich_text", 1, $count, $text);
-                }
-                foreach ($widget['defaults'] as $name => $default) {
-                    if (! property_exists($node->props, $name)) {
-                        $node->props->{$name} = $default;
-                    }
                 }
             }
 
             $this->normalizeNodes($node->children, "{$at}/children", $depth + 1, $ids);
         }
+    }
+
+    /** @return array{children: bool, defaults: array<string, mixed>, props: array<string, mixed>}|null */
+    private function widgetRules(string $type, int $version): ?array
+    {
+        if ($this->version === 1) {
+            return $this->schema['x-pageassembly']['widgets'][$type][$version] ?? null;
+        }
+        $widget = $this->registry->resolve($type, $version);
+
+        return $widget === null ? null : [
+            'children' => $widget->acceptsChildren,
+            'defaults' => $widget->defaults,
+            'props' => $widget->props,
+        ];
     }
 
     private function validateRichText(stdClass $node, string $path, int $depth, int &$count, int &$text): void

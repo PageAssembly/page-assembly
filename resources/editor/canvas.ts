@@ -9,6 +9,7 @@ import { observation, type Observation } from './selection-geometry'
 import { observeCanvasSelection } from './canvas-selection-geometry'
 import { isDecorationPreset } from './canvas-decoration'
 import './canvas.css'
+import { configureWidgets, type WidgetMetadata } from './widgets'
 import { randomUuid } from '../document/uuid'
 
 const channel = location.hash.slice(1)
@@ -27,6 +28,7 @@ function layoutOf(list?: HTMLElement | null): Layout {
   return layout === 'grid' ? 'grid' : 'stack'
 }
 let version = -1
+let catalogReady = false
 let requestedGeometry: Observation | undefined
 const geometry = observeCanvasSelection(message => send(message))
 
@@ -75,6 +77,11 @@ function probe(position: Point): Target {
 window.addEventListener('message', async event => {
   const message: unknown = event.data
   if (event.source !== window.parent || event.origin !== hostOrigin || !record(message) || message.channel !== channel) return
+  if (message.kind === 'widgets' && !catalogReady && Array.isArray(message.catalog)) {
+    configureWidgets(message.catalog as WidgetMetadata[])
+    catalogReady = true
+    return
+  }
   if ((message.kind === 'preview-hold' || message.kind === 'preview-release') && Object.keys(message).length === 3
     && typeof message.request === 'string' && message.request.length === 36) {
     if (message.kind === 'preview-hold') {
@@ -93,7 +100,7 @@ window.addEventListener('message', async event => {
     mount.dataset.paDecoration = message.preset
     return
   }
-  if (message.kind === 'snapshot' && Number.isSafeInteger(message.version) && typeof message.version === 'number'
+  if (catalogReady && message.kind === 'snapshot' && Number.isSafeInteger(message.version) && typeof message.version === 'number'
     && message.version >= version && typeof message.json === 'string'
     && (message.viewport === 'desktop' || message.viewport === 'tablet' || message.viewport === 'mobile')) {
     try {

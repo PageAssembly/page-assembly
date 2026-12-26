@@ -1,21 +1,17 @@
-import { decodeDocument, limits, type Document, type Element, type Json } from '../document/document'
+import { decodeDocument, limits, type Document, type Element } from '../document/document'
 import { randomUuid } from '../document/uuid'
 
-export const widgetTypes = ['container', 'heading', 'text', 'image', 'button'] as const
-export type WidgetType = typeof widgetTypes[number]
+import { latestWidget, registeredWidget, type WidgetType } from './widgets'
+export type { WidgetType } from './widgets'
+
 export type Location = { parent: string | null; index: number }
 export type Source = { kind: 'insert'; type: WidgetType } | { kind: 'move'; id: string }
 export type Target = { id: string | null; side: 'before' | 'after' | 'inside'; axis: 'x' | 'y' }
 export type MoveDirection = 'up' | 'down' | 'in' | 'out'
 export type Row = { node: Element; depth: number }
 
-export function knownType(node: Element): WidgetType | undefined {
-  return node.widget_version === 1 ? widgetTypes.find(type => type === node.type) : undefined
-}
-
 export function acceptsChildren(node: Element): boolean {
-  const type = knownType(node)
-  return type === undefined || type === 'container'
+  return registeredWidget(node)?.children ?? true
 }
 
 export function rows(nodes: Element[], depth = 1): Row[] {
@@ -32,9 +28,10 @@ export function locate(nodes: Element[], id: string, parent: string | null = nul
 }
 
 export function newWidget(type: WidgetType): Element {
-  const text = { heading: { text: 'Heading', level: 2 }, text: { text: 'Write something here.' }, button: { label: 'Button' } }
-  const props: Record<string, Json> = type in text ? { ...text[type as keyof typeof text] } : {}
-  return { id: randomUuid(), type, widget_version: 1, props, styles: {}, children: [] }
+  const widget = latestWidget(type)
+  if (!widget) throw new Error(`Unavailable widget: ${type}`)
+  const props = { ...structuredClone(widget.defaults), ...structuredClone(widget.insertion) }
+  return { id: randomUuid(), type, widget_version: widget.version, props, styles: {}, children: [] }
 }
 
 export function copyNode(node: Element): Element {
@@ -61,7 +58,7 @@ export function eligibleLocation(tree: Document, source: Source, to: Location): 
   if (to.parent !== null && (!parent || !acceptsChildren(parent.node))) return false
   if (!Number.isInteger(to.index) || to.index < 0 || to.index > list.length) return false
   if (source.kind === 'insert') {
-    return (parent?.depth ?? 0) < limits.depth && rows(tree.elements).length < limits.nodes
+    return !!latestWidget(source.type) && (parent?.depth ?? 0) < limits.depth && rows(tree.elements).length < limits.nodes
   }
   const from = locate(tree.elements, source.id)
   if (!from) return false

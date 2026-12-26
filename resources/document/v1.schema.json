@@ -56,7 +56,7 @@
         "type": {
           "type": "string",
           "maxLength": 64,
-          "pattern": "^[a-z][a-z0-9_.-]*$"
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*:[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
         },
         "widget_version": {
           "type": "integer",
@@ -500,7 +500,7 @@
       "jsonDepth": 72
     },
     "widgets": {
-      "container": {
+      "pageassembly:container": {
         "1": {
           "children": true,
           "props": {
@@ -522,7 +522,7 @@
           }
         }
       },
-      "heading": {
+      "pageassembly:heading": {
         "1": {
           "children": false,
           "props": {
@@ -547,7 +547,7 @@
           }
         }
       },
-      "text": {
+      "pageassembly:text": {
         "1": {
           "children": false,
           "props": {
@@ -583,7 +583,7 @@
           }
         }
       },
-      "image": {
+      "pageassembly:image": {
         "1": {
           "children": false,
           "props": {
@@ -605,7 +605,7 @@
           }
         }
       },
-      "button": {
+      "pageassembly:button": {
         "1": {
           "children": false,
           "props": {

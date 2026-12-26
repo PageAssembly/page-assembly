@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { Document, Element, Viewport } from '../../document/document'
-import { knownType, type MoveDirection } from '../commands'
+import { type MoveDirection } from '../commands'
 import InspectorFields from '../controls/InspectorFields.vue'
 import type { ControlChange, Tab } from '../controls/types'
 import { layerText } from './layer-text'
+import { registeredWidget } from '../widgets'
 import EditorIcon from '../ui/EditorIcon.vue'
 
 defineProps<{
@@ -36,8 +37,8 @@ defineEmits<{
         :settings="settings" :style-defaults="styleDefaults" :canvas-ready="canvasReady" :change="changeControl" @inline="$emit('inline')">
         <template #selection>
           <div class="selection-heading">
-            <EditorIcon :name="knownType(selected) ?? 'layers'" />
-            <div><h2 class="widget-type">{{ knownType(selected) ?? selected.type }}</h2>
+            <EditorIcon :name="registeredWidget(selected)?.icon ?? 'layers'" />
+            <div><h2 class="widget-type">{{ registeredWidget(selected)?.label ?? selected.type }}</h2>
               <p v-if="layerText(selected)">{{ layerText(selected) }}</p></div>
           </div>
         </template>

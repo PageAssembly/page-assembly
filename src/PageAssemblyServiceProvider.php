@@ -15,10 +15,12 @@ use Illuminate\Support\ServiceProvider;
 use PageAssembly\PageAssembly\Documents\Document;
 use PageAssembly\PageAssembly\Documents\DocumentPolicy;
 use PageAssembly\PageAssembly\Documents\DocumentRepository;
+use PageAssembly\PageAssembly\Documents\DocumentSchema;
 use PageAssembly\PageAssembly\Documents\OwnerScopeResolver;
 use PageAssembly\PageAssembly\Documents\ScopeResolver;
 use PageAssembly\PageAssembly\Http\DocumentRoutes;
 use PageAssembly\PageAssembly\Rendering\PublishedRenderer;
+use PageAssembly\PageAssembly\Widgets\WidgetRegistry;
 
 final class PageAssemblyServiceProvider extends ServiceProvider
 {
@@ -30,6 +32,10 @@ final class PageAssemblyServiceProvider extends ServiceProvider
             config(['pageassembly.api.middleware' => $middleware]);
         }
         $this->app->bindIf(ScopeResolver::class, OwnerScopeResolver::class);
+        $this->app->singleton(WidgetRegistry::class);
+        $this->app->singleton(DocumentSchema::class, static fn (Application $app): DocumentSchema => new DocumentSchema(
+            registry: $app->make(WidgetRegistry::class),
+        ));
         $this->app->bind(PublishedRenderer::class, static function (Application $app): PublishedRenderer {
             // Share the collector within the current request, including in long-lived workers.
             $attributes = $app->make(Request::class)->attributes;
@@ -47,6 +53,7 @@ final class PageAssemblyServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        $this->app->booted(fn () => $this->app->make(WidgetRegistry::class)->seal());
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'pageassembly');
         Blade::anonymousComponentPath(__DIR__.'/../resources/views/components', 'pageassembly');

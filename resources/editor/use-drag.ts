@@ -1,8 +1,9 @@
 import { shallowRef } from 'vue'
-import { acceptsChildren, applyLocation, dropLocation, knownType, locate, newWidget, normalize, type Source, type Target } from './commands'
+import { acceptsChildren, applyLocation, dropLocation, locate, newWidget, normalize, type Source, type Target } from './commands'
 import type { useEditor } from './session'
 import { contains, scrollSpeed, zone, type Point } from './drag'
 import { mark, type FrameAction, type Gesture } from './bridge'
+import { registeredWidget } from './widgets'
 import { randomUuid } from '../document/uuid'
 
 type Drag = Gesture & { source: Source; point: Point; ending?: number }
@@ -42,9 +43,10 @@ export function useDrag(editor: ReturnType<typeof useEditor>, nodes: () => Nodes
     const node = source.kind === 'insert' ? newWidget(source.type) : locate(editor.tree.elements, source.id)?.node
     if (!node) return
 
-    const type = knownType(node) ?? node.type
-    const content = type === 'button' ? node.props.label : type === 'image' ? node.props.alt : node.props.text
-    const label = typeof content === 'string' && content.trim() ? content.trim() : type
+    const widget = registeredWidget(node)
+    const type = node.type
+    const content = widget?.canvas === 'button' ? node.props.label : widget?.canvas === 'image' ? node.props.alt : node.props.text
+    const label = typeof content === 'string' && content.trim() ? content.trim() : widget?.label ?? type
     preview.value = { type, label, point }
     active = { id, version, source, point }
     interacting.value = true

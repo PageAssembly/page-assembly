@@ -49,8 +49,8 @@ const position = computed(() => {
   white-space: nowrap;
 }
 .drag-preview strong { font-weight: var(--pa-ui-weight-emphasis); }
-.drag-preview[data-widget="heading"] strong { font-size: var(--pa-ui-type-heading); }
-.drag-preview[data-widget="button"] strong { padding: 2px 6px; border-radius: var(--pa-ui-radius-small); background: var(--pa-ui-action); color: var(--pa-ui-on-action); }
+.drag-preview[data-widget="pageassembly:heading"] strong { font-size: var(--pa-ui-type-heading); }
+.drag-preview[data-widget="pageassembly:button"] strong { padding: 2px 6px; border-radius: var(--pa-ui-radius-small); background: var(--pa-ui-action); color: var(--pa-ui-on-action); }
 .drag-preview span[data-valid="true"] { color: var(--pa-ui-selected-text); }
 .drag-preview span { color: var(--pa-ui-text-muted); font-size: var(--pa-ui-type-caption); }
 </style>

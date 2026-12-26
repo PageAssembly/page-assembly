@@ -10,17 +10,19 @@ use PageAssembly\PageAssembly\Documents\CanonicalDocument;
 use PageAssembly\PageAssembly\Documents\DocumentSchema;
 use PageAssembly\PageAssembly\Styles\StyleCompiler;
 use PageAssembly\PageAssembly\Styles\StyleDefaults;
+use PageAssembly\PageAssembly\Widgets\WidgetRegistry;
 
 /** @internal Used to project an already selected snapshot. */
 final readonly class BladeRenderer
 {
-    public const int VERSION = 2;
+    public const int VERSION = 3;
 
     public function __construct(
         private Factory $views,
         private DocumentSchema $schema,
         private StyleCompiler $styles,
         private RichTextRenderer $richText,
+        private WidgetRegistry $widgets,
     ) {}
 
     public function render(CanonicalDocument $document, RenderContext $context = new RenderContext): RenderedDocument
@@ -36,6 +38,7 @@ final readonly class BladeRenderer
             'document' => $tree,
             'assets' => $assets,
             'richText' => $this->richText,
+            'widgets' => $this->widgets,
         ])->render();
 
         return new RenderedDocument(

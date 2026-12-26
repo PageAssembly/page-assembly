@@ -27,7 +27,7 @@ final class UpgradeRichText implements SchemaMigration
     {
         $marks = ['strong' => 'bold', 'emphasis' => 'italic', 'underline' => 'underline'];
         foreach ($nodes as $node) {
-            if ($node->type === 'text' && $node->widget_version === 1 && isset($node->props->rich_text)) {
+            if ($node->type === 'pageassembly:text' && $node->widget_version === 1 && isset($node->props->rich_text)) {
                 $paragraph = (object) ['type' => 'paragraph'];
                 foreach ($node->props->rich_text as $segment) {
                     if ($segment->text !== '') {

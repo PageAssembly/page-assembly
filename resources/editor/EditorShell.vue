@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { acceptsChildren, applyLocation, copyNode, eligibleLocation, keyboardLocation, knownType, locate, rows, type MoveDirection, type Source, type WidgetType } from './commands'
+import { acceptsChildren, applyLocation, copyNode, eligibleLocation, keyboardLocation, locate, rows, type MoveDirection, type Source, type WidgetType } from './commands'
 import { limits, type Document, type Element, type Json, type StyleState, type Viewport } from '../document/document'
 import { createDraftApi, useDraft } from './persistence'
 import { useEditor } from './session'
@@ -21,9 +21,10 @@ import EditorInspector from './regions/EditorInspector.vue'
 import EditorLayers from './regions/EditorLayers.vue'
 import ViewportControls from './regions/ViewportControls.vue'
 import WidgetPalette from './regions/WidgetPalette.vue'
-import type { Metadata, Tab } from './controls/types'
+import type { Tab } from './controls/types'
+import { registeredWidget, type WidgetMetadata } from './widgets'
 
-const props = defineProps<{ api: string; canvas: string; preview: string; csrf: string; documentId: string; controls: Metadata; styleDefaults: Document['settings']; appearance: EditorAppearance }>()
+const props = defineProps<{ api: string; canvas: string; preview: string; csrf: string; documentId: string; widgets: WidgetMetadata[]; styleDefaults: Document['settings']; appearance: EditorAppearance }>()
 const editor = useEditor()
 const { appearance } = props
 const { theme, scheme, layout, themeOverride, schemeOverride } = appearance
@@ -99,7 +100,7 @@ watch(() => editor.selection, id => {
 const selected = computed(() => editor.selected?.node)
 const tabs = computed(() => {
   const node = selected.value
-  return node && Object.hasOwn(props.controls, node.type) ? props.controls[node.type][node.widget_version] ?? [] : []
+  return (node && registeredWidget(node)?.controls) || []
 })
 const canSave = computed(() => !!base.value && !flushing.value && phase.value !== 'saving' && phase.value !== 'conflict'
   && (dirty.value || inlineDirty.value || phase.value === 'error'))
@@ -286,7 +287,7 @@ function commitInline(value: unknown): boolean {
     || typeof value.sequence !== 'number' || !Number.isSafeInteger(value.sequence)) return false
   const { id, node, field, base: original, sequence, text } = value
   const widget = editor.tree && locate(editor.tree.elements, node)?.node
-  const type = widget && knownType(widget)
+  const type = widget && registeredWidget(widget)?.canvas
   const expectedField = type === 'heading' || type === 'text' ? 'text' : type === 'button' ? 'label' : undefined
   const current = widget?.props[field]
   if (typeof text !== 'string' || text.length > limits.bytes) {
@@ -330,6 +331,7 @@ function receive(event: MessageEvent<unknown>) {
   }
   if (data.kind === 'ready' && canvasState.value === 'loading') {
     connected = true
+    send({ kind: 'widgets', catalog: props.widgets })
     snapshot()
     sendDecoration()
     return
@@ -803,7 +805,7 @@ onUnmounted(() => {
     </aside>
     <footer class="workbench-footer">
       <p class="selection-path"><EditorIcon name="container" /> Page
-        <template v-if="selected"><EditorIcon name="chevron" />{{ knownType(selected) ?? selected.type }}</template>
+        <template v-if="selected"><EditorIcon name="chevron" />{{ registeredWidget(selected)?.label ?? selected.type }}</template>
       </p>
       <div v-if="layout.zoom === 'footer'" class="workbench-footer-actions">
         <button type="button" class="inspector-toggle" :aria-pressed="inspectorVisible" @click="inspectorVisible = !inspectorVisible">

@@ -1,5 +1,6 @@
 import legacy from './v1.schema.json'
 import schema from './v2.schema.json'
+import { registeredWidget } from '../editor/widgets'
 import { migrateSegments, type RichNode } from './rich-text'
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
@@ -26,7 +27,7 @@ export class InvalidDocument extends Error {
   }
 }
 
-type Rule = {
+export type Rule = {
   $ref?: string
   const?: number
   enum?: (string | number)[]
@@ -45,7 +46,6 @@ type Rule = {
 }
 
 type Widget = { children: boolean; props: Rule; defaults: Record<string, Json> }
-const widgets: Record<string, Record<number, Widget>> = schema['x-pageassembly'].widgets
 const definitions: Record<string, Rule> = schema.$defs
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -151,7 +151,7 @@ export function decodeDocument(json: string): Document {
   const upgrading = object(parsed) && parsed.schema_version === 1
   const contract = upgrading ? legacy : schema
   const rules: Record<string, Rule> = contract.$defs
-  const nodeWidgets: Record<string, Record<number, Widget>> = contract['x-pageassembly'].widgets
+  const legacyWidgets: Record<string, Record<number, Widget>> = legacy['x-pageassembly'].widgets
   validate(parsed, contract, '', rules)
   if (upgrading && new TextEncoder().encode(json).length > legacy['x-pageassembly'].limits.bytes) {
     throw new InvalidDocument('/', 'payload_limit')
@@ -169,14 +169,18 @@ export function decodeDocument(json: string): Document {
       if (ids.size >= limits.nodes) throw new InvalidDocument(at, 'node_limit')
       ids.add(node.id)
 
-      const widget = Object.hasOwn(nodeWidgets, node.type) ? nodeWidgets[node.type][node.widget_version] : undefined
+      const widget = upgrading
+        ? (Object.hasOwn(legacyWidgets, node.type) ? legacyWidgets[node.type][node.widget_version] : undefined)
+        : registeredWidget(node)
       if (widget) {
         if (!widget.children && node.children.length > 0) throw new InvalidDocument(`${at}/children`, 'invalid_nesting')
+        for (const [key, value] of Object.entries(widget.defaults)) {
+          if (!Object.hasOwn(node.props, key)) node.props[key] = structuredClone(value)
+        }
         validate(node.props, widget.props, `${at}/props`, rules)
-        if (!upgrading && node.type === 'text' && node.widget_version === 1 && node.props.rich_text !== undefined) {
+        if (!upgrading && node.type === 'pageassembly:text' && node.widget_version === 1 && node.props.rich_text !== undefined) {
           validateRichText(node.props.rich_text as RichNode, `${at}/props/rich_text`)
         }
-        node.props = { ...widget.defaults, ...node.props }
       }
       normalize(node.children, `${at}/children`, depth + 1)
     }
@@ -189,7 +193,7 @@ export function decodeDocument(json: string): Document {
     }
     function upgrade(nodes: Element[]) {
       for (const node of nodes) {
-        if (node.type === 'text' && node.widget_version === 1 && Array.isArray(node.props.rich_text)) {
+        if (node.type === 'pageassembly:text' && node.widget_version === 1 && Array.isArray(node.props.rich_text)) {
           node.props.rich_text = migrateSegments(node.props.rich_text as { text: string; mark: string }[])
         }
         upgrade(node.children)
@@ -261,7 +265,7 @@ function validateRichText(root: RichNode, path: string): void {
 export function fieldRule(node: Element, binding: 'props' | 'styles', key: string): Rule {
   const parent = binding === 'styles'
     ? definitions.declarations
-    : widgets[node.type]?.[node.widget_version]?.props
+    : registeredWidget(node)?.props
   return resolveRule(parent?.properties?.[key])
 }
 
@@ -270,5 +274,5 @@ export function resolveRule(rule?: Rule): Rule {
 }
 
 export function propDefault(node: Element, key: string): Json | undefined {
-  return widgets[node.type]?.[node.widget_version]?.defaults[key]
+  return registeredWidget(node)?.defaults[key]
 }

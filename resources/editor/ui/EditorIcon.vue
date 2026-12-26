@@ -44,12 +44,12 @@ const paths = {
   close: 'm4 4 8 8m0-8-8 8',
   warning: 'M8 2 1.5 13h13zM8 6v3m0 2h.1',
 }
-defineProps<{ name: keyof typeof paths }>()
+defineProps<{ name: string }>()
 </script>
 
 <template>
   <svg class="pa-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-    <path :d="paths[name]" fill="none" stroke="currentColor"
+    <path :d="Object.hasOwn(paths, name) ? paths[name as keyof typeof paths] : paths.layers" fill="none" stroke="currentColor"
       :stroke-width="name === 'more' ? 2.3 : 1.4" stroke-linecap="round" stroke-linejoin="round" />
   </svg>
 </template>
