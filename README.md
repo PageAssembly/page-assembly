@@ -105,4 +105,12 @@ The editor uses `GET {prefix}/documents/{document}/preview` with its existing au
 
 Run the Community migrations to add `pa_publications` and the active and previous artifact pointers. The scoped document repository publishes an explicitly selected revision and stores its HTML, CSS, effective design settings, resolved image dependencies and renderer version. The host must authorize the document operation and pass the version that it authorized.
 
-Unpublishing clears the active pointers. Rollback reactivates the previous artifact without rendering again, and installation settings changes affect only newly generated artifacts. Publication stores the fragment and stylesheet separately so the eventual HTTP response can supply its own CSP nonce. Public delivery and caching are later milestones.
+Unpublishing clears the active pointers. Rollback reactivates the previous artifact without rendering again, and installation settings changes affect only newly generated artifacts. Publication stores the fragment and stylesheet separately so the eventual HTTP response can supply its own CSP nonce. Public delivery belongs to M05.05.
+
+### Publication cache
+
+The scoped publication reader can cache HTML and CSS from a stored artifact. Every read selects the active publication from the primary database. The cache is optional and store errors fall back to the database.
+
+Set `pageassembly.publication_cache.enabled` to `true` to opt in. Set `store` to a Laravel cache store name or leave it `null` to use the default. Set `ttl` in seconds, with a default of 3,600. A non-positive TTL bypasses caching. Use a unique and stable `namespace` for installations sharing a backend. The default namespace uses the application's key, and caching is bypassed if the namespace is unavailable. Use the same namespace across nodes of one installation. Treat store contents as trusted application data.
+
+Published content keeps the settings and image URLs selected at publication time. Draft and authenticated preview rendering bypass this cache. Prior payloads can be reused after rollback and expire according to the configured TTL.

@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use LogicException;
 use PageAssembly\PageAssembly\Rendering\BladeRenderer;
+use PageAssembly\PageAssembly\Rendering\PublicationCache;
 use PageAssembly\PageAssembly\Rendering\RenderContext;
 use stdClass;
 
@@ -21,6 +22,7 @@ final readonly class DocumentRepository
         private DocumentSchema $schema,
         private SchemaMigrator $migrator,
         private BladeRenderer $renderer,
+        private PublicationCache $publicationCache,
     ) {}
 
     /** @return CursorPaginator<int, Document> */
@@ -196,14 +198,49 @@ final readonly class DocumentRepository
     /** @phpstan-impure Reads the current publication from the database. */
     public function activePublication(DocumentScope $scope, string $id): ?PublicationArtifact
     {
-        $document = $this->find($scope, $id);
-        if ($document->published_artifact_id === null) {
+        $document = new Document;
+        $artifact = new PublicationArtifact;
+        $selected = $this->documents($scope)->whereKey($id)->toBase()->useWritePdo()
+            ->leftJoin($artifact->getTable().' as publication', function ($join) use ($document): void {
+                $join->on('publication.id', '=', $document->qualifyColumn('published_artifact_id'))
+                    ->on('publication.document_id', '=', $document->qualifyColumn('id'));
+            })
+            ->first([
+                $document->qualifyColumn('published_artifact_id'),
+                $document->qualifyColumn('published_revision_id'),
+                'publication.id', 'publication.document_id', 'publication.revision_id',
+                'publication.revision_checksum', 'publication.renderer_version', 'publication.locale',
+                'publication.design_settings', 'publication.asset_dependencies', 'publication.author_id',
+                'publication.created_at',
+            ]);
+        if ($selected === null) {
+            throw (new ModelNotFoundException)->setModel(Document::class, [$id]);
+        }
+        if ($selected->published_artifact_id === null) {
             return null;
         }
-        $artifact = $this->artifact($scope, $id, $document->published_artifact_id);
-        if ($artifact->revision_id !== $document->published_revision_id) {
+        if ($selected->id === null) {
+            throw (new ModelNotFoundException)->setModel(PublicationArtifact::class, [$selected->published_artifact_id]);
+        }
+        if ($selected->revision_id !== $selected->published_revision_id) {
             throw new LogicException('Active publication does not match the published revision.');
         }
+
+        // The join authorizes and selects one artifact. Subsequent reads can finish
+        // with that immutable selection even if a writer changes the pointers.
+        unset($selected->published_artifact_id, $selected->published_revision_id);
+        $artifact->setRawAttributes((array) $selected, true);
+        $payload = $this->publicationCache->payload($scope, $artifact, static function () use ($artifact): array {
+            $stored = $artifact->newQuery()->whereKey($artifact->id)->toBase()->useWritePdo()
+                ->where('document_id', $artifact->document_id)->where('revision_id', $artifact->revision_id)
+                ->first(['html', 'css']);
+            if ($stored === null) {
+                throw (new ModelNotFoundException)->setModel(PublicationArtifact::class, [$artifact->id]);
+            }
+
+            return ['html' => $stored->html, 'css' => $stored->css];
+        });
+        $artifact = $artifact->newFromBuilder((array) $selected + $payload);
 
         return $artifact;
     }

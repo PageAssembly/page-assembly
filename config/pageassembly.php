@@ -7,6 +7,12 @@ return [
         'publications' => 'pa_publications',
     ],
     'tenancy' => false,
+    'publication_cache' => [
+        'enabled' => false,
+        'store' => null,
+        'ttl' => 3600,
+        'namespace' => null,
+    ],
     'styles' => [
         'breakpoints' => null,
         'colors' => [],
