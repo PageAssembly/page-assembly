@@ -10,6 +10,8 @@ final readonly class RenderedDocument
 {
     public HtmlString $html;
 
+    public HtmlString $stylesheet;
+
     /**
      * @param  array{breakpoints: array{tablet: int, mobile: int}, tokens: array<string, array<string, string>>}  $design
      * @param  array<string, string>  $images
@@ -22,6 +24,7 @@ final readonly class RenderedDocument
         ?string $styleNonce,
     ) {
         $nonce = $styleNonce === null ? '' : ' nonce="'.e($styleNonce).'"';
-        $this->html = new HtmlString("<style{$nonce}>\n{$css}\n</style>\n{$markup}");
+        $this->stylesheet = new HtmlString("<style{$nonce}>\n{$css}\n</style>");
+        $this->html = new HtmlString($this->stylesheet->toHtml()."\n".$markup);
     }
 }

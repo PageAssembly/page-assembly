@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\HtmlString;
 use JsonException;
 use PageAssembly\PageAssembly\Controls\Inspector;
 use PageAssembly\PageAssembly\Documents\Document;
@@ -80,8 +81,11 @@ final readonly class DocumentController
         $draft = $this->documents->readSnapshot($this->documents->draft($scope, $model));
         $nonce = base64_encode(random_bytes(18));
 
+        $rendered = $renderer->render($draft, new RenderContext(styleNonce: $nonce));
+
         return response()->view('pageassembly::preview', [
-            'html' => $renderer->render($draft, new RenderContext(styleNonce: $nonce))->html,
+            'content' => new HtmlString($rendered->markup),
+            'styles' => $rendered->stylesheet,
             'nonce' => $nonce,
             'breakpoints' => $styles->breakpointWidths($draft, StyleDefaults::configured($this->schema)),
         ])->header('Content-Security-Policy', DraftPreviewHeaders::policy($nonce));

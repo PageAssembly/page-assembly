@@ -5,9 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow, noarchive">
     <title>Draft preview</title>
+    {{ $styles }}
 </head>
 <body data-tablet="{{ $breakpoints['tablet'] }}" data-mobile="{{ $breakpoints['mobile'] }}">
-    {{ $html }}
+    <main>
+        {{ $content }}
+    </main>
     <script nonce="{{ $nonce }}">
         (() => {
             // Preview links can be inspected without navigating the sandbox.

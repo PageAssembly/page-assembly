@@ -45,7 +45,7 @@
   border-color: transparent;
 }
 
-[data-pa-editor-theme="workbench"] :is(.brand h1, .brand > div > span, .viewport-width, .save-status) {
+[data-pa-editor-theme="workbench"] .editor-bar :is(.brand h1, .brand > div > span, .viewport-width, .save-status) {
   color: var(--pa-workbench-header-muted);
 }
 
@@ -84,7 +84,7 @@
 [data-pa-editor-theme="workbench"] .editor-actions > .pa-icon-button:enabled:hover,
 [data-pa-editor-theme="workbench"] .appearance-trigger:enabled:hover,
 [data-pa-editor-theme="workbench"] .appearance-trigger[aria-expanded="true"],
-[data-pa-editor-theme="workbench"] .editor-shell .viewport-picker button[aria-pressed="true"] {
+[data-pa-editor-theme="workbench"] .editor-bar .viewport-picker button[aria-pressed="true"] {
   background: #ffffff24;
   border-color: transparent;
   color: var(--pa-workbench-header-text);
@@ -92,12 +92,12 @@
 [data-pa-editor-theme="workbench"] .editor-bar :is(.editor-actions > button, .appearance-trigger, .viewport):focus-visible {
   outline-color: var(--pa-workbench-header-action);
 }
-[data-pa-editor-theme="workbench"] .editor-shell .viewport-picker button[aria-pressed="true"] {
+[data-pa-editor-theme="workbench"] .editor-bar .viewport-picker button[aria-pressed="true"] {
   box-shadow: inset 0 0 0 1px var(--pa-workbench-header-action);
 }
-[data-pa-editor-theme="workbench"] .viewport-picker { background: transparent; padding: 0; border: 0; }
-[data-pa-editor-theme="workbench"] .viewport-picker .viewport { padding-inline: 5px; }
-[data-pa-editor-theme="workbench"] .viewport-picker .viewport span { position: absolute; clip-path: inset(50%); }
+[data-pa-editor-theme="workbench"] .editor-bar .viewport-picker { background: transparent; padding: 0; border: 0; }
+[data-pa-editor-theme="workbench"] .editor-bar .viewport-picker .viewport { padding-inline: 5px; }
+[data-pa-editor-theme="workbench"] .editor-bar .viewport-picker .viewport span { position: absolute; clip-path: inset(50%); }
 [data-pa-editor-theme="workbench"] :is(.viewport-width, .canvas-meta > span:last-child, .workbench-footer select) {
   font-family: ui-monospace, monospace;
   font-variant-numeric: tabular-nums;

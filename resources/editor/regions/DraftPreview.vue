@@ -9,6 +9,7 @@ const props = defineProps<{ url: string; initialViewport: Viewport }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const frame = ref<HTMLIFrameElement>()
+const close = ref<HTMLButtonElement>()
 const channel = ref('')
 const sizes = ref<Breakpoints>()
 const viewport = ref(props.initialViewport)
@@ -20,6 +21,7 @@ const width = computed(() => {
 let timer: ReturnType<typeof setTimeout> | undefined
 
 function load() {
+  if (failed.value) close.value?.focus()
   clearTimeout(timer)
   sizes.value = undefined
   failed.value = false
@@ -57,7 +59,7 @@ onUnmounted(() => {
         <h2 id="draft-preview-title">Draft preview</h2>
         <p id="draft-preview-description">Showing the saved draft. Unsaved changes stay in the editor.</p>
       </div>
-      <button autofocus type="button" @click="dialog?.close()">Close preview</button>
+      <button ref="close" autofocus type="button" @click="dialog?.close()">Close preview</button>
       <ViewportControls v-if="sizes" v-model:viewport="viewport" :width="width" />
     </header>
     <div class="draft-preview-viewport" aria-label="Preview viewport" role="region" tabindex="0">

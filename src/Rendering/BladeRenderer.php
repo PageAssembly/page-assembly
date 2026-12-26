@@ -14,7 +14,7 @@ use PageAssembly\PageAssembly\Styles\StyleDefaults;
 /** @internal Used to project an already selected snapshot. */
 final readonly class BladeRenderer
 {
-    public const int VERSION = 1;
+    public const int VERSION = 2;
 
     public function __construct(
         private Factory $views,
