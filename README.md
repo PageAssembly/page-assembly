@@ -93,7 +93,7 @@ Saving or restoring writes a v2 revision. The editor bundle includes the [third-
 
 Community renders the five built-in widgets from a selected canonical snapshot even when its editor and document API are disabled. The fragment includes scoped responsive and state styles compiled in PHP. Structured rich text uses fixed elements and validated links. Unknown widgets show a generic placeholder and their supported descendants still render.
 
-The internal M05.01 renderer accepts a context with an optional stylesheet nonce and a map of host-authorized image URLs by asset UUID. It returns HTML and the resolved image dependencies used in that render. Missing or invalid references fall back to escaped alt text when present. The host owns snapshot selection and authorization. The stable host-facing integration belongs to M05.05.
+The internal M05.01 renderer accepts a context with an optional stylesheet nonce and a map of host-authorized image URLs by asset UUID. It returns HTML and the resolved image dependencies used in that render. Missing or invalid references fall back to escaped alt text when present. The host owns snapshot selection and authorization. Use the published renderer below for host pages.
 
 ## Authenticated draft preview
 
@@ -105,12 +105,99 @@ The editor uses `GET {prefix}/documents/{document}/preview` with its existing au
 
 Run the Community migrations to add `pa_publications` and the active and previous artifact pointers. The scoped document repository publishes an explicitly selected revision and stores its HTML, CSS, effective design settings, resolved image dependencies and renderer version. The host must authorize the document operation and pass the version that it authorized.
 
-Unpublishing clears the active pointers. Rollback reactivates the previous artifact without rendering again, and installation settings changes affect only newly generated artifacts. Publication stores the fragment and stylesheet separately so the eventual HTTP response can supply its own CSP nonce. Public delivery belongs to M05.05.
+Unpublishing clears the active pointers. Rollback reactivates the previous artifact without rendering again, and installation settings changes affect only newly generated artifacts. Publication stores the fragment and stylesheet separately so the eventual HTTP response can supply its own CSP nonce. The public renderer assembles those bytes for the host response.
 
 ### Publication cache
 
-The scoped publication reader can cache HTML and CSS from a stored artifact. Every read selects the active publication from the primary database. The cache is optional and store errors fall back to the database.
+The scoped publication reader can cache HTML and CSS from a stored artifact. The first successful selection per document and scope in a public request uses the primary database. The cache is optional and store errors fall back to the database.
 
 Set `pageassembly.publication_cache.enabled` to `true` to opt in. Set `store` to a Laravel cache store name or leave it `null` to use the default. Set `ttl` in seconds, with a default of 3,600. A non-positive TTL bypasses caching. Use a unique and stable `namespace` for installations sharing a backend. The default namespace uses the application's key, and caching is bypassed if the namespace is unavailable. Use the same namespace across nodes of one installation. Treat store contents as trusted application data.
 
 Published content keeps the settings and image URLs selected at publication time. Draft and authenticated preview rendering bypass this cache. Prior payloads can be reused after rollback and expire according to the configured TTL.
+
+## Render a published document in Laravel
+
+Install Community, run `php artisan migrate`, and activate a saved revision through the authorized publication workflow. Public delivery requires Blade and PHP. It works with the editor and document API disabled and requires no Filament, Livewire, Vue or Node installation. Define your own route and select the document through your application's own records or configuration.
+
+For a fixed guest page, set `site.about_document` and `site.about_owner` in your host configuration to the exact document UUID and owner identifier you intend to expose. This standalone Laravel example renders that one configured publication.
+
+```php
+// routes/web.php
+use Illuminate\Support\Facades\Route;
+use PageAssembly\PageAssembly\Documents\DocumentScope;
+use PageAssembly\PageAssembly\Rendering\PublishedRenderer;
+
+Route::get('/about', function (PublishedRenderer $publications) {
+    $id = strtolower(config()->string('site.about_document', ''));
+    $owner = config()->string('site.about_owner', '');
+    abort_if($id === '' || $owner === '', 404);
+
+    $scope = new DocumentScope(owner: $owner, author: 'public-site');
+    $content = $publications->render(
+        $scope,
+        $id,
+        fn (DocumentScope $candidate, string $uuid): bool => $candidate === $scope && $uuid === $id,
+    );
+    abort_if($content === null, 404);
+
+    $nonce = base64_encode(random_bytes(18));
+
+    return response()->view('site.about', [
+        'content' => $content,
+        'styles' => $publications->styles($nonce),
+    ])->header('Content-Security-Policy', "default-src 'none'; style-src 'nonce-{$nonce}'; img-src 'self'");
+});
+```
+
+```blade
+{{-- resources/views/site/about.blade.php --}}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>About</title>
+    {{ $styles }}
+</head>
+<body>
+    <main>{{ $content }}</main>
+</body>
+</html>
+```
+
+For tenant-aware delivery, resolve the tenant from trusted host routing or middleware, query the host's page mapping within that tenant, and construct `DocumentScope` from the mapping's owner and resolved tenant. When `pageassembly.tenancy` is enabled, supply the tenant on every render. The author field is required by the shared scope value object but plays no role in public reads. The authorization closure receives the scope and normalized lowercase UUID before PageAssembly looks up a publication. Apply your guest visibility rule or user policy to that exact selection. A document UUID or slug supplied by a visitor grants no authority, and editor access policies are separate from host public access decisions.
+
+### Compose a page in Blade
+
+Pass `DocumentScope`, the selected document UUID and the host authorization closure as view data. Laravel evaluates the child section before it renders an inherited layout, so the layout can emit the collected styles in its head.
+
+```blade
+{{-- A host page --}}
+@extends('layouts.site')
+
+@section('content')
+    <x-pageassembly::published :scope="$scope" :document-id="$heroId" :allows="$allows" />
+    <x-pageassembly::published :scope="$scope" :document-id="$detailsId" :allows="$allows">
+        <p>Details are currently unavailable.</p>
+    </x-pageassembly::published>
+@endsection
+```
+
+```blade
+{{-- In the host layout --}}
+@inject('publications', 'PageAssembly\PageAssembly\Rendering\PublishedRenderer')
+
+<head>
+    {{-- Other host head content --}}
+    {{ $publications->styles($nonce ?? null) }}
+</head>
+<body>
+    @yield('content')
+</body>
+```
+
+Render all fragments before emitting styles. Emit `styles()` once per response. It returns a Blade-safe style tag with the unique stored stylesheet bytes in first-embedding order. `imageUrls()` returns unique stored image URLs in lexical order for optional host-managed resource hints. Image elements remain in every fragment, including repeated embeds. PageAssembly adds no asset loader or network hints. Keep the host layout's CSP image origins aligned with the URLs approved at publication.
+
+A successful `render()` returns an `HtmlString` containing the stored fragment. A malformed UUID, denied access, missing tenant in tenant mode, missing or soft-deleted document, scope mismatch, or absence of an active artifact returns `null`. The component displays its slot in those cases and otherwise displays the fragment. Use the service in a route or controller when the host needs an HTTP status or redirect. For example, check a private-page policy before calling the renderer when your route needs a 403. Database and artifact integrity failures propagate for normal Laravel error handling.
+
+The first successful selection holds one artifact for that document and scope within the current request, so repeated embeds share a stylesheet and remain consistent during a concurrent publish. The host authorization closure still runs on each render. A new request resolves the active pointers again. Resolve the service from the container within each request and keep it out of singleton services. The optional publication cache holds only immutable HTML and CSS. The nonce is supplied to `styles()` at response time and must match the host CSP header. Host HTTP, CDN and full-page caching policies are separate from that cache. If storing complete HTTP responses, apply the host's access checks and lifecycle policy and keep each CSP header paired with its body.

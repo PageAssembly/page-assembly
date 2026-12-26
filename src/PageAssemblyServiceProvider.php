@@ -6,15 +6,19 @@ namespace PageAssembly\PageAssembly;
 
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use PageAssembly\PageAssembly\Documents\Document;
 use PageAssembly\PageAssembly\Documents\DocumentPolicy;
+use PageAssembly\PageAssembly\Documents\DocumentRepository;
 use PageAssembly\PageAssembly\Documents\OwnerScopeResolver;
 use PageAssembly\PageAssembly\Documents\ScopeResolver;
 use PageAssembly\PageAssembly\Http\DocumentRoutes;
+use PageAssembly\PageAssembly\Rendering\PublishedRenderer;
 
 final class PageAssemblyServiceProvider extends ServiceProvider
 {
@@ -26,12 +30,26 @@ final class PageAssemblyServiceProvider extends ServiceProvider
             config(['pageassembly.api.middleware' => $middleware]);
         }
         $this->app->bindIf(ScopeResolver::class, OwnerScopeResolver::class);
+        $this->app->bind(PublishedRenderer::class, static function (Application $app): PublishedRenderer {
+            // Share the collector within the current request, including in long-lived workers.
+            $attributes = $app->make(Request::class)->attributes;
+            $renderer = $attributes->get(PublishedRenderer::class);
+            if ($renderer instanceof PublishedRenderer) {
+                return $renderer;
+            }
+
+            $renderer = new PublishedRenderer($app->make(DocumentRepository::class));
+            $attributes->set(PublishedRenderer::class, $renderer);
+
+            return $renderer;
+        });
     }
 
     public function boot(): void
     {
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'pageassembly');
+        Blade::anonymousComponentPath(__DIR__.'/../resources/views/components', 'pageassembly');
         $this->publishes([__DIR__.'/../config/pageassembly.php' => config_path('pageassembly.php')], 'pageassembly-config');
 
         if (Gate::getPolicyFor(Document::class) === null) {
